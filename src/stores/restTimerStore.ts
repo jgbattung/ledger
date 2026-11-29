@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { playRestChime, unlockAudio, vibrateRestEnd } from '@/lib/restChime'
+import { requestRestNotificationPermission } from '@/lib/restNotification'
 import { useSessionStore } from '@/stores/sessionStore'
 
 /**
@@ -113,6 +114,7 @@ export const useRestTimerStore = create<RestTimerState>()((set, get) => {
     unlockAudio()
     const workoutId = useSessionStore.getState().workout?.id
     if (!workoutId || seconds <= 0) return
+    requestRestNotificationPermission(workoutId)
     const endsAt = Date.now() + seconds * 1000
     set({ workoutId, endsAt, totalSeconds: seconds })
     writeStored({ workoutId, endsAt, totalSeconds: seconds })

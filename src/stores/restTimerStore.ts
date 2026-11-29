@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { playRestChime, unlockAudio, vibrateRestEnd } from '@/lib/restChime'
-import { requestRestNotificationPermission } from '@/lib/restNotification'
+import {
+  canNotifyRestEnd,
+  closeRestNotification,
+  requestRestNotificationPermission,
+  showRestNotification,
+} from '@/lib/restNotification'
 import { useSessionStore } from '@/stores/sessionStore'
 
 /**
@@ -100,7 +105,10 @@ export const useRestTimerStore = create<RestTimerState>()((set, get) => {
       () => {
         endHandle = undefined
         if (get().endsAt !== scheduledFor) return
-        if (Date.now() - scheduledFor <= MAX_CUE_LATENESS_MS) {
+        if (document.visibilityState !== 'visible' && canNotifyRestEnd()) {
+          // Hidden page: the notification replaces the chime and has no lateness guard.
+          showRestNotification()
+        } else if (Date.now() - scheduledFor <= MAX_CUE_LATENESS_MS) {
           playRestChime()
           vibrateRestEnd()
         }
@@ -179,6 +187,7 @@ export function __resetRestTimerForTests() {
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return
+    closeRestNotification()
     const { endsAt, clear } = useRestTimerStore.getState()
     if (endsAt != null && endsAt <= Date.now()) clear()
   })

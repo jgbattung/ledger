@@ -20,6 +20,7 @@ export default defineConfig({
       // which globPatterns already covers via the js extension.
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}', 'exercises/**/*.jpg'],
+        importScripts: ['rest-notification-sw.js'],
       },
       manifest: {
         name: APP_NAME,

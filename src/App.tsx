@@ -19,6 +19,7 @@ import { SettingsPage } from '@/routes/SettingsPage'
 import { ProgramEditorPage } from '@/routes/ProgramEditorPage'
 import { ExercisePickerPage } from '@/routes/ExercisePickerPage'
 import { DayPage } from '@/routes/DayPage'
+import { ProgramCompletePage } from '@/routes/ProgramCompletePage'
 import { SessionPage } from '@/routes/SessionPage'
 import { SessionAddPickerPage } from '@/routes/SessionAddPickerPage'
 import { SwapPickerPage } from '@/routes/SwapPickerPage'
@@ -52,6 +53,7 @@ function createAppRouter() {
           <Route path="programs/:programId" element={<ProgramEditorPage />} />
           <Route path="programs/:programId/exercises" element={<ExercisePickerPage />} />
           <Route path="programs/:programId/days/:dayId" element={<DayPage />} />
+          <Route path="programs/:programId/complete" element={<ProgramCompletePage />} />
           <Route path="session" element={<SessionPage />} />
           <Route path="session/swap/:workoutExerciseId" element={<SwapPickerPage />} />
           <Route path="session/add" element={<SessionAddPickerPage />} />

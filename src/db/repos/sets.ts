@@ -17,13 +17,17 @@ async function liveSets(workoutExerciseId: string): Promise<SetRecord[]> {
   return rows.filter((set) => set.deletedAt == null).sort((a, b) => a.orderIndex - b.orderIndex)
 }
 
+export type WarmupFields = Pick<SetRecord, 'weight' | 'reps'>
+
 const LOGGED_FIELDS = ['weight', 'reps', 'partialReps', 'unilateral', 'rir', 'rirIsPlus'] as const
 
 export const sets = {
   ...baseRepo,
 
-  /** Live sets of a workout exercise in order. */
-  listByWorkoutExercise: liveSets,
+  /** Live working sets of a workout exercise in order (warm-ups are separate). */
+  async listByWorkoutExercise(workoutExerciseId: string): Promise<SetRecord[]> {
+    return (await liveSets(workoutExerciseId)).filter((set) => set.type === 'working')
+  },
 
   /**
    * Appends a working set. `orderIndex` is the last live index + 1 (never the
@@ -36,7 +40,7 @@ export const sets = {
       'rw',
       [db.sets, db.workouts, db.workoutExercises, db.syncState],
       async () => {
-        const existing = await liveSets(workoutExerciseId)
+        const existing = await sets.listByWorkoutExercise(workoutExerciseId)
         const exercise = await db.workoutExercises.get(workoutExerciseId)
         const previous = exercise
           ? await workouts.previousSets(exercise.exerciseRef, exercise.workoutId)
@@ -44,6 +48,22 @@ export const sets = {
         return baseRepo.create({ workoutExerciseId, ...nextSetFields(existing, previous) })
       },
     )
+  },
+
+  /** Appends one warm-up row at the next warm-up orderIndex (its own sequence). */
+  async addWarmup(workoutExerciseId: string, fields: WarmupFields): Promise<SetRecord> {
+    return db.transaction('rw', [db.sets, db.syncState], async () => {
+      const warmups = (await liveSets(workoutExerciseId)).filter((set) => set.type === 'warmup')
+      const last = warmups[warmups.length - 1]
+      return baseRepo.create({
+        workoutExerciseId,
+        orderIndex: last ? last.orderIndex + 1 : 0,
+        type: 'warmup',
+        rir: 0,
+        rirIsPlus: false,
+        ...fields,
+      })
+    })
   },
 
   /** Writes only the logged fields of a set. */

@@ -6,6 +6,7 @@ import { programs } from '@/db/repos/programs'
 import { markDirty } from '@/db/repos/syncState'
 import { planEdit, type WorkoutEditDraft } from '@/workouts/edit'
 import { BLANK_SET, prefillFor, toTargetsSnapshot } from '@/workouts/model'
+import { warmupCount, warmupSetFields } from '@/workouts/warmups'
 import type { ExerciseRef, Set as SetRecord, Workout, WorkoutExercise } from '@/db/types'
 
 const baseRepo = createRepo<Workout>(db.workouts, 'workouts')
@@ -19,7 +20,7 @@ export class WorkoutInProgressError extends Error {
 
 export type WorkoutSession = {
   workout: Workout
-  exercises: { exercise: WorkoutExercise; sets: SetRecord[] }[]
+  exercises: { exercise: WorkoutExercise; sets: SetRecord[]; warmups: SetRecord[] }[]
 }
 
 export type { WorkoutEditDraft }
@@ -51,6 +52,7 @@ export const workouts = {
         db.workouts,
         db.workoutExercises,
         db.sets,
+        db.settings,
         db.syncState,
       ],
       async () => {
@@ -69,6 +71,9 @@ export const workouts = {
           .sort(byOrder)
         if (sources.length === 0) throw new Error('A rest day cannot be started')
 
+        const prefs = await db.settings.get('settings')
+        const unit = prefs?.unit ?? 'kg'
+        const defaultWarmups = prefs?.defaultWarmupSetCount ?? 2
         const timestamp = now()
         const workoutId = newId()
         await db.workouts.put({
@@ -101,8 +106,11 @@ export const workouts = {
           await markDirty('workoutExercises', exerciseId)
 
           const previous = await this.previousSets(source.exerciseRef, workoutId)
+          let firstWeight = 0
           for (let setIndex = 0; setIndex < (source.workingSets ?? 1); setIndex += 1) {
             const setId = newId()
+            const fill = prefillFor(previous, setIndex)
+            if (setIndex === 0) firstWeight = fill.weight
             await db.sets.put({
               id: setId,
               createdAt: timestamp,
@@ -112,7 +120,20 @@ export const workouts = {
               orderIndex: setIndex,
               type: 'working',
               ...BLANK_SET,
-              ...prefillFor(previous, setIndex),
+              ...fill,
+            })
+            await markDirty('sets', setId)
+          }
+          const count = warmupCount(toTargetsSnapshot(source), defaultWarmups)
+          for (const fields of warmupSetFields(firstWeight, count, unit)) {
+            const setId = newId()
+            await db.sets.put({
+              id: setId,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+              deletedAt: null,
+              workoutExerciseId: exerciseId,
+              ...fields,
             })
             await markDirty('sets', setId)
           }
@@ -130,12 +151,16 @@ export const workouts = {
       .filter((row) => row.deletedAt == null)
       .sort(byOrder)
     const exercises = await Promise.all(
-      exerciseRows.map(async (exercise) => ({
-        exercise,
-        sets: (await db.sets.where('workoutExerciseId').equals(exercise.id).toArray())
+      exerciseRows.map(async (exercise) => {
+        const live = (await db.sets.where('workoutExerciseId').equals(exercise.id).toArray())
           .filter((set) => set.deletedAt == null)
-          .sort(byOrder),
-      })),
+          .sort(byOrder)
+        return {
+          exercise,
+          sets: live.filter((set) => set.type !== 'warmup'),
+          warmups: live.filter((set) => set.type === 'warmup'),
+        }
+      }),
     )
     return { workout, exercises }
   },
@@ -185,7 +210,7 @@ export const workouts = {
 
   /**
    * Every logged set of the exercise, grouped by finished workout, newest
-   * first (LIB-9). Checked sets only, all set types in order; an exercise
+   * first (LIB-9). Checked working sets only (warm-ups are never shown), in order; an exercise
    * that appears twice in one workout has its sets concatenated in exercise
    * order. Workouts where it logged nothing are skipped.
    */
@@ -206,7 +231,9 @@ export const workouts = {
       const logged: SetRecord[] = []
       for (const match of matches) {
         const rows = (await db.sets.where('workoutExerciseId').equals(match.id).toArray())
-          .filter((set) => set.deletedAt == null && set.completedAt != null)
+          .filter(
+            (set) => set.deletedAt == null && set.completedAt != null && set.type === 'working',
+          )
           .sort(byOrder)
         logged.push(...rows)
       }

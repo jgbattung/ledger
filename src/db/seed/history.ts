@@ -2,6 +2,7 @@ import { addMinutes, set as setTime, startOfDay, subDays } from 'date-fns'
 import { newId } from '@/db/ids'
 import { getExerciseById } from '@/exercises/catalog'
 import { toTargetsSnapshot, unilateralAggregate } from '@/workouts/model'
+import { warmupSetFields } from '@/workouts/warmups'
 import { PROGRESSION } from '@/db/seed/programs'
 import type { Progression } from '@/db/seed/programs'
 import type { Rng } from '@/db/seed/rng'
@@ -160,6 +161,7 @@ export function buildHistory(input: {
     // Completed sets of this workout, in order, to spread across its window.
     const pending: { row: SetRow; windowIndex: number }[] = []
     const swapHere = slot === swapSlot
+    let warmupsLogged = 0
 
     for (const [exerciseIndex, programmed] of exercises.entries()) {
       const swapped = swapHere && programmed.exerciseRef.exerciseId === SWAP_PROGRAMMED
@@ -195,6 +197,24 @@ export function buildHistory(input: {
 
       // Decided per session (never on a topped-out one) so the aggregate keeps the progression rules.
       const rightShort = UNILATERAL.has(performedId) && level < repMax && rng.chance(0.2)
+      // Checked warm-ups on the main compound lifts: 3 on the first lift, 2 on the others.
+      // They prove warm-ups stay out of Previous, History and totals.
+      const warmupCount = !discarded && !isolation && !UNILATERAL.has(performedId) ? (exerciseIndex === 0 ? 3 : 2) : 0
+      // Stamped a fixed minute apart, no rng, so the working-set data stays what it was.
+      for (const fields of warmupSetFields(state.kg, warmupCount, 'kg')) {
+        warmupsLogged += 1
+        const completedAt = startedAt + warmupsLogged * 60_000
+        sets.push({
+          id: newId(),
+          createdAt: completedAt,
+          updatedAt: completedAt,
+          deletedAt: null,
+          workoutExerciseId: workoutExercise.id,
+          completedAt,
+          ...fields,
+        })
+      }
+
       let loss = 0
       for (let setIndex = 0; setIndex < setCount; setIndex++) {
         // Every set hits the top of the range once the lift is ready to go up.

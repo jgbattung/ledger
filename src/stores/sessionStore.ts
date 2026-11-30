@@ -20,6 +20,7 @@ import {
   type PadKey,
   type Side,
 } from '@/workouts/model'
+import { WARMUP_LAST_REST_SECONDS, WARMUP_MAX, warmupRamp } from '@/workouts/warmups'
 
 /**
  * Live-workout session store (write-through). Actions update memory
@@ -29,7 +30,8 @@ import {
  * `error` and reloads the session from it.
  */
 
-export type SessionExercise = { exercise: WorkoutExercise; sets: SetRecord[] }
+/** `sets` are the working sets; `warmups` are kept apart so no working-set rule sees them. */
+export type SessionExercise = { exercise: WorkoutExercise; sets: SetRecord[]; warmups: SetRecord[] }
 
 export type PadState = { setId: string; entry: PadEntry }
 
@@ -61,6 +63,10 @@ type SessionState = {
   /** `unit` is the display unit, used when checking opens the pad for the missing reps. */
   toggleComplete: (setId: string, unit: Unit) => void
   addSet: (workoutExerciseId: string) => Promise<void>
+  /** Checks or unchecks a warm-up: no rest, no auto-advance, except the last one checked. */
+  toggleWarmup: (setId: string, unit: Unit) => void
+  /** Sets the exercise warm-up count (0..5), re-ramping while none is checked. */
+  setWarmupCount: (workoutExerciseId: string, count: number, unit: Unit) => Promise<void>
   /** Switches every set of the exercise to or from L/R (the exercise-level chip). */
   setUnilateral: (workoutExerciseId: string, on: boolean) => void
   removeSet: (setId: string) => void
@@ -161,19 +167,40 @@ function clearNoteState() {
 export const useSessionStore = create<SessionState>((set, get) => {
   const mapSets = (setId: string, change: (row: SetRecord) => SetRecord) =>
     set((state) => ({
-      exercises: state.exercises.map((entry) =>
-        entry.sets.some((row) => row.id === setId)
-          ? { ...entry, sets: entry.sets.map((row) => (row.id === setId ? change(row) : row)) }
-          : entry,
-      ),
+      exercises: state.exercises.map((entry) => {
+        const swap = (row: SetRecord) => (row.id === setId ? change(row) : row)
+        if (entry.sets.some((row) => row.id === setId)) return { ...entry, sets: entry.sets.map(swap) }
+        if (entry.warmups.some((row) => row.id === setId)) {
+          return { ...entry, warmups: entry.warmups.map(swap) }
+        }
+        return entry
+      }),
     }))
 
   const findSet = (setId: string) => {
     for (const entry of get().exercises) {
       const found = entry.sets.find((row) => row.id === setId)
-      if (found) return { entry, set: found }
+      if (found) return { entry, set: found, warmup: false }
+      const warmup = entry.warmups.find((row) => row.id === setId)
+      if (warmup) return { entry, set: warmup, warmup: true }
     }
     return undefined
+  }
+
+  /** Re-ramps the exercise warm-ups (same ids) from the given set 1 weight, in memory and in Dexie. */
+  const reramp = (workoutExerciseId: string, firstWeightKg: number, unit: Unit, count?: number) => {
+    const entry = get().exercises.find((candidate) => candidate.exercise.id === workoutExerciseId)
+    if (!entry || entry.warmups.length === 0) return
+    const ramp = warmupRamp(firstWeightKg, count ?? entry.warmups.length, unit)
+    const byId = new Map(entry.warmups.map((row, i) => [row.id, ramp[i]]))
+    set((state) => ({
+      exercises: state.exercises.map((item) =>
+        item.exercise.id === workoutExerciseId
+          ? { ...item, warmups: item.warmups.map((row) => ({ ...row, ...byId.get(row.id) })) }
+          : item,
+      ),
+    }))
+    for (const [id, step] of byId) schedulePatch(id, { weight: step.weight, reps: step.reps })
   }
 
   /** Runs a persistence task after every earlier one; failures reload from Dexie. */
@@ -356,7 +383,8 @@ export const useSessionStore = create<SessionState>((set, get) => {
         pad &&
         get().exercises.some(
           (entry) =>
-            entry.exercise.id === workoutExerciseId && entry.sets.some((row) => row.id === pad.setId),
+            entry.exercise.id === workoutExerciseId &&
+            [...entry.warmups, ...entry.sets].some((row) => row.id === pad.setId),
         )
       set({ focusedExerciseId: workoutExerciseId, pad: keep ? pad : null, openSwipeSetId: null })
     },
@@ -410,6 +438,15 @@ export const useSessionStore = create<SessionState>((set, get) => {
       })
       schedulePatch(pad.setId, fields)
       if (uncheck) writeCompleted(pad.setId, false)
+      // WARM-4: set 1 weight drives the ramp until a warm-up is checked.
+      if (
+        !found.warmup &&
+        fields.weight !== undefined &&
+        found.entry.sets[0]?.id === pad.setId &&
+        found.entry.warmups.every((row) => row.completedAt == null)
+      ) {
+        reramp(found.entry.exercise.id, fields.weight, pad.entry.unit)
+      }
     },
 
     padNext() {
@@ -417,7 +454,10 @@ export const useSessionStore = create<SessionState>((set, get) => {
       if (!pad) return
       const next = nextCursor(
         { setId: pad.setId, field: pad.entry.field, side: pad.entry.side },
-        get().exercises,
+        // Unchecked warm-ups come first, then the working sets (checked warm-ups left the table).
+        get().exercises.map((entry) => ({
+          sets: [...entry.warmups.filter((row) => row.completedAt == null), ...entry.sets],
+        })),
       )
       if (!next) {
         set({ pad: null })
@@ -439,6 +479,10 @@ export const useSessionStore = create<SessionState>((set, get) => {
     toggleComplete(setId, unit) {
       const found = findSet(setId)
       if (!found) return
+      if (found.warmup) {
+        get().toggleWarmup(setId, unit)
+        return
+      }
       if (found.set.completedAt != null) {
         mapSets(setId, (row) => {
           const next = { ...row }
@@ -464,6 +508,84 @@ export const useSessionStore = create<SessionState>((set, get) => {
         found.entry.exercise.id,
       )
       if (target) set({ focusedExerciseId: target, pad: null, openSwipeSetId: null })
+    },
+
+    toggleWarmup(setId, unit) {
+      const found = findSet(setId)
+      if (!found || !found.warmup) return
+      if (found.set.completedAt != null) {
+        mapSets(setId, (row) => {
+          const next = { ...row }
+          delete next.completedAt
+          return next
+        })
+        writeCompleted(setId, false)
+        return
+      }
+      if (!canCheck(found.set)) {
+        const target = firstEmptyReps(found.set)
+        get().openPad(setId, target.field, target.side, unit)
+        return
+      }
+      mapSets(setId, (row) => ({ ...row, completedAt: Date.now() }))
+      // A checked warm-up leaves the table, so a pad on it closes.
+      if (get().pad?.setId === setId) set({ pad: null })
+      writeCompleted(setId, true)
+      get().resume()
+      // No rest between warm-ups; only the one that leaves none unchecked starts one.
+      const left = found.entry.warmups.filter((row) => row.id !== setId && row.completedAt == null)
+      if (left.length === 0) useRestTimerStore.getState().start(WARMUP_LAST_REST_SECONDS)
+    },
+
+    async setWarmupCount(workoutExerciseId, count, unit) {
+      const target = Math.min(WARMUP_MAX, Math.max(0, Math.round(count)))
+      // Runs in the queue so a fast second tap sees the rows the first one created.
+      await enqueue(async () => {
+        const entry = get().exercises.find((item) => item.exercise.id === workoutExerciseId)
+        if (!entry) return
+        const current = entry.warmups
+        if (target === current.length) return
+        const noneChecked = current.every((row) => row.completedAt == null)
+        const firstWeight = entry.sets[0]?.weight ?? 0
+
+        if (target < current.length) {
+          const removable = current.filter((row) => row.completedAt == null).reverse()
+          const doomed = removable.slice(0, current.length - target)
+          const doomedIds = new Set(doomed.map((row) => row.id))
+          set((state) => ({
+            exercises: state.exercises.map((item) =>
+              item.exercise.id === workoutExerciseId
+                ? { ...item, warmups: item.warmups.filter((row) => !doomedIds.has(row.id)) }
+                : item,
+            ),
+            pad: state.pad && doomedIds.has(state.pad.setId) ? null : state.pad,
+            openSwipeSetId: null,
+          }))
+          for (const id of doomedIds) {
+            pendingPatches.delete(id)
+            void enqueue(() => sets.softDelete(id))
+          }
+          if (noneChecked) reramp(workoutExerciseId, firstWeight, unit)
+          return
+        }
+
+        // Increase: none checked re-ramps everything, else new rows copy the last warm-up.
+        const ramp = warmupRamp(firstWeight, target, unit)
+        const last = current[current.length - 1]
+        if (noneChecked) reramp(workoutExerciseId, firstWeight, unit, target)
+        const created: SetRecord[] = []
+        for (let i = current.length; i < target; i += 1) {
+          const fields = noneChecked || !last ? ramp[i] : { weight: last.weight, reps: last.reps }
+          created.push(await sets.addWarmup(workoutExerciseId, fields))
+        }
+        set((state) => ({
+          exercises: state.exercises.map((item) =>
+            item.exercise.id === workoutExerciseId
+              ? { ...item, warmups: [...item.warmups, ...created] }
+              : item,
+          ),
+        }))
+      })
     },
 
     pause() {
@@ -549,6 +671,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
         exercises: state.exercises.map((entry) => ({
           ...entry,
           sets: entry.sets.filter((row) => row.id !== setId),
+          warmups: entry.warmups.filter((row) => row.id !== setId),
         })),
         pad: state.pad?.setId === setId ? null : state.pad,
         openSwipeSetId: null,
@@ -604,7 +727,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       if (list.length <= 1) throw new LastExerciseError()
 
       const doomed = list[index]
-      const setIds = new Set(doomed.sets.map((row) => row.id))
+      const setIds = new Set([...doomed.sets, ...doomed.warmups].map((row) => row.id))
       for (const id of setIds) pendingPatches.delete(id)
       clearTimeout(noteTimers.get(workoutExerciseId))
       noteTimers.delete(workoutExerciseId)

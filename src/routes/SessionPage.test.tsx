@@ -79,10 +79,10 @@ describe('SessionPage', () => {
     expect(screen.getByRole('button', { name: 'Workout menu' })).toBeInTheDocument()
     expect(screen.getByText('Set 1 of 3 · 8–12 reps · RIR 0')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Swap' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Warm Up' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Warm Up 0/2' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Info' })).toBeEnabled()
     const table = screen.getByRole('table', { name: 'Sets' })
-    expect(within(table).getAllByRole('row')).toHaveLength(4)
+    expect(within(table).getAllByRole('row')).toHaveLength(6)
     // Blank cells: target range placeholder for reps, an en dash for weight.
     expect(screen.getAllByText('8–12')).toHaveLength(3)
   })

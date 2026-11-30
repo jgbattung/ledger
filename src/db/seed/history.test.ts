@@ -71,7 +71,7 @@ function grouped(history: SeedHistory) {
       .map((exercise) => ({
         exercise,
         sets: history.sets
-          .filter((set) => set.workoutExerciseId === exercise.id)
+          .filter((set) => set.workoutExerciseId === exercise.id && set.type === 'working')
           .sort((a, b) => a.orderIndex - b.orderIndex),
       }))
     return { workout, exercises }

@@ -3,13 +3,19 @@ import { SetRow } from '@/components/session/SetRow'
 import { EDIT_ROW_GRID, ROW_GRID } from '@/components/session/styles'
 import { useUnit } from '@/settings/SettingsProvider'
 import { repPlaceholder } from '@/workouts/model'
-import { unitLabel } from '@/workouts/units'
+import { warmupPercents, warmupRamp } from '@/workouts/warmups'
+import { formatWeight, unitLabel } from '@/workouts/units'
 import type { Set as SetRecord, TargetsSnapshot } from '@/db/types'
 import type { PadEntry, PadField, Side } from '@/workouts/model'
 
-/** The working-set table for one exercise (design-system 10a). Warm-ups never appear here. */
+/**
+ * The set table for one exercise (design-system 10a). Unchecked warm-ups sit
+ * above the working rows (10s); a checked warm-up leaves the table.
+ */
 export function SetTable({
   sets,
+  warmups = [],
+  onToggleWarmup,
   previous,
   snapshot,
   pad,
@@ -21,6 +27,9 @@ export function SetTable({
   onRemove,
 }: {
   sets: SetRecord[]
+  /** Every warm-up of the exercise, checked ones included (they set the W numbers). */
+  warmups?: SetRecord[]
+  onToggleWarmup?: (setId: string) => void
   previous: SetRecord[]
   snapshot: TargetsSnapshot | undefined
   pad: { setId: string; entry: PadEntry } | null
@@ -35,6 +44,9 @@ export function SetTable({
   const unit = useUnit()
   const placeholder = repPlaceholder(snapshot)
   const noCheck = onToggle === undefined
+  const firstWeight = sets[0]?.weight ?? 0
+  const ramp = warmupRamp(firstWeight, warmups.length, unit)
+  const percents = warmupPercents(warmups.length)
   return (
     <div className="px-4 pt-1.5">
       <div role="table" aria-label="Sets">
@@ -56,6 +68,32 @@ export function SetTable({
             </span>
           )}
         </div>
+        {warmups.map((set, index) => {
+          if (set.completedAt != null) return null
+          const step = ramp[index]
+          // The percentage only shows while the row is still the ramp step.
+          const onRamp = step !== undefined && Math.abs(step.weight - set.weight) < 1e-6
+          return (
+            <SetRow
+              key={set.id}
+              set={set}
+              number={index + 1}
+              placeholder=""
+              pad={pad?.setId === set.id ? pad.entry : null}
+              onOpenPad={(field, side) => onOpenPad(set.id, field, side)}
+              onToggle={onToggleWarmup ? () => onToggleWarmup(set.id) : undefined}
+              swipeOpen={openSwipeSetId === set.id}
+              onSwipeOpenChange={(open) => onSwipeOpenChange(open ? set.id : null)}
+              onRemove={() => onRemove(set.id)}
+              warmup={{
+                ramp:
+                  onRamp && firstWeight > 0
+                    ? `${Math.round(percents[index] * 100)}% of ${formatWeight(firstWeight, unit)}`
+                  : undefined,
+              }}
+            />
+          )
+        })}
         {sets.map((set, index) => (
           <SetRow
             key={set.id}

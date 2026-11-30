@@ -6,6 +6,7 @@ type Row = Record<string, unknown>;
 type ExerciseRow = { id: string; exerciseRef: { exerciseId: string }; deletedAt: number | null; orderIndex: number };
 type SetRow = {
   workoutExerciseId: string;
+  type: string;
   weight: number;
   reps: number;
   completedAt?: number;
@@ -164,7 +165,7 @@ test('an added exercise behaves like a planned one: sets, check-off, note, L/R, 
   const exercises = await readStore<ExerciseRow>(page, 'workoutExercises');
   const curl = exercises.find((row) => row.exerciseRef.exerciseId === 'cable-hammer-curl')!;
   const sets = (await readStore<SetRow>(page, 'sets')).filter(
-    (row) => row.workoutExerciseId === curl.id && row.deletedAt == null,
+    (row) => row.workoutExerciseId === curl.id && row.deletedAt == null && row.type === 'working',
   );
   expect(sets).toHaveLength(2);
   expect(sets.every((row) => row.unilateral !== undefined)).toBe(true);

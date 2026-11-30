@@ -107,7 +107,8 @@ test('the four session chips fit at 384px and each is at least 44px', async ({ p
   await expect(page).toHaveURL(/\/session$/);
 
   const viewport = page.viewportSize()!;
-  for (const name of ['Swap', 'Targets', 'Warm Up', 'Info']) {
+  // The Warm Up chip carries its done/total count (LG-019), e.g. "Warm Up 0/2".
+  for (const name of ['Swap', 'Targets', /^Warm Up \d\/\d$/, 'Info']) {
     const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
     expect(box.height, `${name} height`).toBeGreaterThanOrEqual(44);
     expect(box.width, `${name} width`).toBeGreaterThanOrEqual(44);

@@ -221,12 +221,13 @@ describe('L/R merge confirm and Previous edge cases (LG-012)', () => {
     await userEvent.click(chip())
     const first = store().exercises[0].sets[0].id
     type(first, 'weight', 'L', '2', '0')
-    type(first, 'reps', 'L', '8', 'fp', '2')
+    type(first, 'reps', 'L', '8')
     type(first, 'weight', 'R', '2', '0')
-    type(first, 'reps', 'R', '6')
+    type(first, 'reps', 'R', '6', 'fp', '2')
 
     await userEvent.click(chip())
-    expect(screen.getByText(/set 1 becomes 20 kg × 8 | 2./)).toBeInTheDocument()
+    // Same weight: the side with fewer reps (R) wins and keeps its partial.
+    expect(screen.getByText(/set 1 becomes 20 kg × 6 \| 2\./)).toBeInTheDocument()
   })
 
   it('asks before merging when only the partials differ', async () => {

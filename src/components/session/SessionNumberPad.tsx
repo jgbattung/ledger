@@ -8,7 +8,7 @@ export function SessionNumberPad() {
   const pad = useSessionStore((state) => state.pad)
   const activeSet = useSessionStore((state) =>
     state.pad
-      ? state.exercises.flatMap((entry) => entry.sets).find((row) => row.id === state.pad?.setId)
+      ? state.exercises.flatMap((entry) => [...entry.sets, ...entry.warmups]).find((row) => row.id === state.pad?.setId)
       : undefined,
   )
   const unit = useUnit()

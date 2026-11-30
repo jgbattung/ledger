@@ -3,6 +3,7 @@ import { fillAllSets, readStore, seedActiveProgram, doneFromSummary } from './wo
 
 type SetRow = {
   workoutExerciseId: string;
+  type: string;
   orderIndex: number;
   weight: number;
   reps: number;
@@ -52,7 +53,7 @@ test('AC18: Add set after a removal uses last orderIndex + 1 and copies the weig
       const bench = exercises.find((e) => e.exerciseRef.exerciseId === 'barbell-bench-press')!.id;
       const sets = await readStore<SetRow>(page, 'sets');
       return sets
-        .filter((s) => s.workoutExerciseId === bench && s.deletedAt == null)
+        .filter((s) => s.workoutExerciseId === bench && s.deletedAt == null && s.type === 'working')
         .map((s) => s.orderIndex)
         .sort((a, b) => a - b);
     })

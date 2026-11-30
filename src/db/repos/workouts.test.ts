@@ -13,7 +13,9 @@ import type { Set as SetRecord } from '@/db/types'
 import { workoutExercises } from '@/db/repos/workoutExercises'
 import { sets } from '@/db/repos/sets'
 import type { ProgramDraft } from '@/programs/model'
-import { exercise, seedProgram, setAllUnilateral } from '@/workouts/test-fixtures'
+import { COMPLETE, exercise, seedProgram, setAllUnilateral } from '@/workouts/test-fixtures'
+import { settings } from '@/db/repos/settings'
+import { summarizeWorkout } from '@/workouts/summary'
 
 const ref = (exerciseId: string) => ({ source: 'db' as const, exerciseId })
 
@@ -743,5 +745,112 @@ describe('workouts.historyForExercise', () => {
 
   it('returns an empty array for a never-logged exercise', async () => {
     expect(await workouts.historyForExercise(ref('squat'))).toEqual([])
+  })
+})
+
+describe('warm-ups (LG-019)', () => {
+  beforeEach(async () => {
+    await resetDb()
+  })
+
+  const weightsAndReps = (rows: SetRecord[]) => rows.map((row) => [row.weight, row.reps])
+
+  /** Finishes one Push with bench logged at `kg` x 5 on every row, so the next start pre-fills set 1. */
+  async function benchHistory(programId: string, pushId: string, kg: number) {
+    const id = await workouts.startFromProgramDay(programId, pushId)
+    const session = (await workouts.loadSession(id))!
+    for (const set of session.exercises[0].sets) {
+      await sets.patch(set.id, { weight: kg, reps: 5 })
+      await sets.setCompleted(set.id, true)
+    }
+    await workouts.finish(id)
+  }
+
+  it('WARM-1: start uses the program warm-up count, else the Settings default, and 0 creates none', async () => {
+    await settings.getOrInit()
+    await settings.update({ defaultWarmupSetCount: 1 })
+    const { programId, pushId } = await seedProgram([
+      exercise('bench', { ...COMPLETE, warmupSetCount: 3 }),
+      exercise('fly'),
+      exercise('dip', { ...COMPLETE, warmupSetCount: 0 }),
+    ])
+    await benchHistory(programId, pushId, 100)
+
+    const id = await workouts.startFromProgramDay(programId, pushId)
+    const [bench, fly, dip] = (await workouts.loadSession(id))!.exercises
+    // Ramped from the pre-filled set 1 (100 kg): WARM-2.
+    expect(weightsAndReps(bench.warmups)).toEqual([
+      [50, 10],
+      [70, 5],
+      [85, 3],
+    ])
+    expect(bench.warmups.every((row) => row.type === 'warmup')).toBe(true)
+    expect(bench.sets.map((row) => row.type)).toEqual(['working', 'working', 'working'])
+    expect(fly.warmups).toHaveLength(1)
+    expect(dip.warmups).toEqual([])
+  })
+
+  it('WARM-3: a checked heavy warm-up stays out of the session sets, summary totals, Previous and History', async () => {
+    const { programId, pushId } = await seedProgram()
+    const id = await workouts.startFromProgramDay(programId, pushId)
+    const started = (await workouts.loadSession(id))!
+    const warmup = started.exercises[0].warmups[0]
+    await sets.patch(warmup.id, { weight: 200, reps: 5 })
+    await sets.setCompleted(warmup.id, true)
+    await logAll(id, 8)
+    await workouts.finish(id)
+
+    const session = (await workouts.loadSession(id))!
+    // The kept warm-up is not a working set, so "Set X of Y" and the summary list never see it.
+    expect(session.exercises[0].warmups.map((row) => row.id)).toEqual([warmup.id])
+    expect(session.exercises[0].sets.every((row) => row.type === 'working')).toBe(true)
+    const summary = summarizeWorkout(session, () => ['chest'], Date.now())
+    expect(summary.workingSets).toBe(5)
+    expect(summary.volumeKg).toBe(5 * 60 * 8)
+
+    expect(weightsAndReps(await workouts.previousSets(ref('bench'), 'none'))).toEqual([
+      [60, 8],
+      [60, 8],
+      [60, 8],
+    ])
+    const history = await workouts.historyForExercise(ref('bench'))
+    expect(weightsAndReps(history[0].sets)).toEqual([
+      [60, 8],
+      [60, 8],
+      [60, 8],
+    ])
+  })
+
+  it('saving an edited workout keeps its warm-ups, and removing the exercise removes them', async () => {
+    const { programId, pushId } = await seedProgram()
+    const id = await workouts.startFromProgramDay(programId, pushId)
+    const started = (await workouts.loadSession(id))!
+    const warmupIds = started.exercises.flatMap((entry) => entry.warmups.map((row) => row.id))
+    for (const warmupId of warmupIds) await sets.setCompleted(warmupId, true)
+    await logAll(id, 8)
+    await workouts.finish(id)
+
+    const draftOf = (session: WorkoutSession): WorkoutEditDraft => ({
+      notes: session.workout.notes,
+      exercises: session.exercises.map(({ exercise: row, sets: rows }) => ({
+        exercise: { ...row },
+        sets: rows.map((set) => ({ ...set })),
+      })),
+    })
+
+    const edited = draftOf((await workouts.loadSession(id))!)
+    edited.exercises[0].sets[0] = { ...edited.exercises[0].sets[0], reps: 9 }
+    await workouts.saveEdit(id, edited)
+    const kept = (await workouts.loadSession(id))!
+    expect(kept.exercises.flatMap((entry) => entry.warmups.map((row) => row.id))).toEqual(warmupIds)
+
+    const [bench, fly] = kept.exercises
+    const removed = draftOf(kept)
+    removed.exercises = removed.exercises.slice(0, 1)
+    await workouts.saveEdit(id, removed)
+    for (const row of fly.warmups) expect((await db.sets.get(row.id))?.deletedAt).toBeTypeOf('number')
+    expect((await workouts.loadSession(id))!.exercises[0].warmups.map((row) => row.id)).toEqual(
+      bench.warmups.map((row) => row.id),
+    )
   })
 })

@@ -131,10 +131,15 @@ test('a pad opened in kg and kept open across a switch to lb stores 225 lb, not 
   await page.getByRole('button', { name: 'Hide keypad' }).click();
   await expect(page.getByRole('button', { name: 'Set 1 weight in pounds' })).toHaveText('225');
 
-  // The workout has one exercise, so set 1 is the live set with the lowest orderIndex.
+  // The workout has one exercise, so set 1 is the live working set with the lowest orderIndex.
   const set1Weight = async () => {
-    const rows = await readStore<{ orderIndex: number; weight: number; deletedAt?: number }>(page, 'sets');
-    const live = rows.filter((row) => row.deletedAt == null).sort((a, b) => a.orderIndex - b.orderIndex);
+    const rows = await readStore<{ orderIndex: number; weight: number; type: string; deletedAt?: number }>(
+      page,
+      'sets',
+    );
+    const live = rows
+      .filter((row) => row.deletedAt == null && row.type === 'working')
+      .sort((a, b) => a.orderIndex - b.orderIndex);
     return live[0]?.weight;
   };
   await expect.poll(set1Weight).toBeCloseTo(102.05828325, 6);

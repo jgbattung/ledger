@@ -16,6 +16,7 @@ import { SheetRow } from '@/components/ui/sheet-row'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { TextFieldSheet } from '@/components/ui/text-field-sheet'
 import { programs } from '@/db/repos'
+import { cycleProgress } from '@/programs/model'
 import type { ProgramDraft } from '@/programs/model'
 import { selectIsDirty, useProgramDraftStore } from '@/stores/programDraftStore'
 
@@ -51,7 +52,7 @@ export function ProgramSettingsSheet({
   const dirty = useProgramDraftStore(selectIsDirty)
   const store = useProgramDraftStore.getState
   const saved = !draft.isNew
-  const cyclesLabel = draft.days.length === 7 ? 'Number of weeks' : 'Number of cycles'
+  const cyclesLabel = cycleProgress({ currentCycleIndex: 0 }, draft.days.length).settingsLabel
 
   const openPanel = (next: Panel) => {
     onOpenChange(false)

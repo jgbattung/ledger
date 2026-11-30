@@ -3,7 +3,7 @@ import type { Set as SetRecord, Workout, WorkoutExercise } from '@/db/types'
 
 type SessionLike = {
   workout: Workout
-  exercises: { exercise: WorkoutExercise; sets: SetRecord[] }[]
+  exercises: { exercise: WorkoutExercise; sets: SetRecord[]; warmups?: SetRecord[] }[]
 }
 
 /** What the edit page holds in memory: exercises and sets in display order. */
@@ -71,10 +71,10 @@ export function planEdit(
   }
 
   const draftIds = new Set(draft.exercises.map((entry) => entry.exercise.id))
-  for (const { exercise, sets } of stored.exercises) {
+  for (const { exercise, sets, warmups = [] } of stored.exercises) {
     if (draftIds.has(exercise.id)) continue
     writes.push({ table: 'workoutExercises', op: 'delete', id: exercise.id })
-    for (const set of sets) writes.push({ table: 'sets', op: 'delete', id: set.id })
+    for (const set of [...sets, ...warmups]) writes.push({ table: 'sets', op: 'delete', id: set.id })
   }
 
   const storedById = new Map(stored.exercises.map((entry) => [entry.exercise.id, entry]))

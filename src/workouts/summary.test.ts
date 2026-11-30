@@ -29,7 +29,7 @@ function entry(exerciseId: string, sets: SetRecord[]) {
     orderIndex: 0,
     exerciseRef: { source: 'db', exerciseId },
   }
-  return { exercise, sets }
+  return { exercise, sets, warmups: [] }
 }
 
 function session(

@@ -226,7 +226,7 @@ describe('L/R merge confirm and Previous edge cases (LG-012)', () => {
     type(first, 'reps', 'R', '6')
 
     await userEvent.click(chip())
-    expect(screen.getByText(/set 1 becomes 20 kg × 8 | 2./)).toBeInTheDocument()
+    expect(screen.getByText(/set 1 becomes 20 kg × 6./)).toBeInTheDocument()
   })
 
   it('asks before merging when only the partials differ', async () => {

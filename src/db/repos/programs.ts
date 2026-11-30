@@ -63,8 +63,8 @@ async function changePass(
   id: string,
   dayId: string,
   change: (completed: string[]) => string[] | null,
-): Promise<void> {
-  await db.transaction('rw', [db.programs, db.programDays, db.syncState], async () => {
+): Promise<{ targetReached: boolean }> {
+  return db.transaction('rw', [db.programs, db.programDays, db.syncState], async () => {
     const program = await db.programs.get(id)
     if (!program || program.deletedAt != null) throw new Error('Program not found')
     const days = (await db.programDays.where('programId').equals(id).toArray())
@@ -74,17 +74,21 @@ async function changePass(
     if (!dayIds.includes(dayId)) throw new Error('Day not found')
 
     const next = change(program.completedDayIds ?? [])
-    if (!next) return
+    if (!next) return { targetReached: false }
     const pass = normalizePass(dayIds, next)
-    if (pass.passCompleted) {
-      // LG-024: increment currentCycleIndex here.
-    }
+    const currentCycleIndex = pass.passCompleted
+      ? program.currentCycleIndex + 1
+      : program.currentCycleIndex
     await db.programs.update(id, {
       completedDayIds: pass.completedDayIds,
       currentDayIndex: pass.currentDayIndex,
+      currentCycleIndex,
       updatedAt: now(),
     })
     await markDirty('programs', id)
+    return {
+      targetReached: pass.passCompleted && currentCycleIndex === program.targetCycleCount,
+    }
   })
 }
 
@@ -136,8 +140,8 @@ export const programs = {
   },
 
   /** Marks a day done in the current pass. Idempotent; finishing the pass starts a new one. */
-  async completeDay(id: string, dayId: string): Promise<void> {
-    await changePass(id, dayId, (completed) =>
+  async completeDay(id: string, dayId: string): Promise<{ targetReached: boolean }> {
+    return changePass(id, dayId, (completed) =>
       completed.includes(dayId) ? null : [...completed, dayId],
     )
   },
@@ -339,9 +343,6 @@ export const programs = {
             draft.days.map((day) => day.id),
             (savedProgram.completedDayIds ?? []).filter((id) => !becameWorkout.has(id)),
           )
-          if (pass.passCompleted) {
-            // LG-024: increment currentCycleIndex here.
-          }
           if (
             !sameValue(savedProgram.completedDayIds ?? [], pass.completedDayIds) ||
             savedProgram.currentDayIndex !== pass.currentDayIndex
@@ -349,6 +350,7 @@ export const programs = {
             await db.programs.update(draft.id, {
               completedDayIds: pass.completedDayIds,
               currentDayIndex: pass.currentDayIndex,
+              currentCycleIndex: savedProgram.currentCycleIndex + (pass.passCompleted ? 1 : 0),
               updatedAt: timestamp,
             })
             await markDirty('programs', draft.id)

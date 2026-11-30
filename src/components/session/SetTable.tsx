@@ -3,7 +3,7 @@ import { SetRow } from '@/components/session/SetRow'
 import { EDIT_ROW_GRID, ROW_GRID } from '@/components/session/styles'
 import { useUnit } from '@/settings/SettingsProvider'
 import { repPlaceholder } from '@/workouts/model'
-import { warmupRamp } from '@/workouts/warmups'
+import { warmupPercents, warmupRamp } from '@/workouts/warmups'
 import { formatWeight, unitLabel } from '@/workouts/units'
 import type { Set as SetRecord, TargetsSnapshot } from '@/db/types'
 import type { PadEntry, PadField, Side } from '@/workouts/model'
@@ -46,6 +46,7 @@ export function SetTable({
   const noCheck = onToggle === undefined
   const firstWeight = sets[0]?.weight ?? 0
   const ramp = warmupRamp(firstWeight, warmups.length, unit)
+  const percents = warmupPercents(warmups.length)
   return (
     <div className="px-4 pt-1.5">
       <div role="table" aria-label="Sets">
@@ -85,8 +86,9 @@ export function SetTable({
               onSwipeOpenChange={(open) => onSwipeOpenChange(open ? set.id : null)}
               onRemove={() => onRemove(set.id)}
               warmup={{
-                ramp: onRamp
-                  ? `${Math.round((step.weight / (firstWeight || 1)) * 100)}% of ${formatWeight(firstWeight, unit)}`
+                ramp:
+                  onRamp && firstWeight > 0
+                    ? `${Math.round(percents[index] * 100)}% of ${formatWeight(firstWeight, unit)}`
                   : undefined,
               }}
             />

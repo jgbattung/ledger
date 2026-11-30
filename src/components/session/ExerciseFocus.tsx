@@ -18,7 +18,7 @@ import type { SessionExercise } from '@/stores/sessionStore'
 const CHIP =
   'group flex h-touch-min shrink-0 items-center rounded-full text-[13px] font-medium outline-none'
 const PILL =
-  'flex h-9 items-center gap-1 rounded-full border px-2.5 group-focus-visible:ring-[3px] group-focus-visible:ring-ring/50'
+  'flex h-9 items-center gap-1 rounded-full border px-2 group-focus-visible:ring-[3px] group-focus-visible:ring-ring/50'
 
 /** "Set 2 of 3 · 8–10 reps · RIR 1" from the snapshot; "All sets done" once every set is checked. */
 function subtitle({ exercise, sets }: SessionExercise): string {

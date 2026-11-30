@@ -24,8 +24,10 @@ const LOGGED_FIELDS = ['weight', 'reps', 'partialReps', 'unilateral', 'rir', 'ri
 export const sets = {
   ...baseRepo,
 
-  /** Live sets of a workout exercise in order. */
-  listByWorkoutExercise: liveSets,
+  /** Live working sets of a workout exercise in order (warm-ups are separate). */
+  async listByWorkoutExercise(workoutExerciseId: string): Promise<SetRecord[]> {
+    return (await liveSets(workoutExerciseId)).filter((set) => set.type === 'working')
+  },
 
   /**
    * Appends a working set. `orderIndex` is the last live index + 1 (never the
@@ -38,7 +40,7 @@ export const sets = {
       'rw',
       [db.sets, db.workouts, db.workoutExercises, db.syncState],
       async () => {
-        const existing = (await liveSets(workoutExerciseId)).filter((set) => set.type === 'working')
+        const existing = await sets.listByWorkoutExercise(workoutExerciseId)
         const exercise = await db.workoutExercises.get(workoutExerciseId)
         const previous = exercise
           ? await workouts.previousSets(exercise.exerciseRef, exercise.workoutId)

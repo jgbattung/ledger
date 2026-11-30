@@ -4,7 +4,8 @@ import { createRepo } from '@/db/repos/base'
 import { markDirty } from '@/db/repos/syncState'
 import { workouts } from '@/db/repos/workouts'
 import { BLANK_SET, prefillFor } from '@/workouts/model'
-import type { ExerciseRef, WorkoutExercise } from '@/db/types'
+import { warmupCount, warmupSetFields } from '@/workouts/warmups'
+import type { ExerciseRef, Unit, WorkoutExercise } from '@/db/types'
 
 const baseRepo = createRepo<WorkoutExercise>(db.workoutExercises, 'workoutExercises')
 
@@ -37,12 +38,40 @@ async function requireInProgress(workoutId: string): Promise<void> {
   if (workout.status !== 'in_progress') throw new Error('Workout is not in progress')
 }
 
+/** Unit and default warm-up count from Settings, with the repo defaults when no row exists yet. */
+async function warmupPrefs(): Promise<{ unit: Unit; defaultCount: number }> {
+  const prefs = await db.settings.get('settings')
+  return { unit: prefs?.unit ?? 'kg', defaultCount: prefs?.defaultWarmupSetCount ?? 2 }
+}
+
 /** Rewrites orderIndex 0..n-1 on the rows whose index changed (new rows arrive already numbered). */
 async function renumber(rows: WorkoutExercise[], timestamp: number): Promise<void> {
   for (const [index, row] of rows.entries()) {
     if (row.orderIndex === index) continue
     await db.workoutExercises.put({ ...row, orderIndex: index, updatedAt: timestamp })
     await markDirty('workoutExercises', row.id)
+  }
+}
+
+/** Inserts a fresh warm-up ramp for an exercise (ids, stamps, dirty marks). */
+async function insertWarmups(
+  workoutExerciseId: string,
+  firstWeightKg: number,
+  count: number,
+  unit: Unit,
+  timestamp: number,
+): Promise<void> {
+  for (const fields of warmupSetFields(firstWeightKg, count, unit)) {
+    const setId = newId()
+    await db.sets.put({
+      id: setId,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      deletedAt: null,
+      workoutExerciseId,
+      ...fields,
+    })
+    await markDirty('sets', setId)
   }
 }
 
@@ -62,7 +91,10 @@ export const workoutExercises = {
    * pre-filled row by row. Returns the new ids in pick order.
    */
   async insert(workoutId: string, refs: ExerciseRef[], position: InsertPosition): Promise<string[]> {
-    return db.transaction('rw', db.workouts, db.workoutExercises, db.sets, db.syncState, async () => {
+    return db.transaction(
+      'rw',
+      [db.workouts, db.workoutExercises, db.sets, db.settings, db.syncState],
+      async () => {
       await requireInProgress(workoutId)
       if (refs.length === 0) throw new Error('Pick at least one exercise')
       const existing = await liveRows(workoutId)
@@ -82,6 +114,7 @@ export const workoutExercises = {
         at = anchor + 1
       }
 
+      const { unit, defaultCount } = await warmupPrefs()
       const timestamp = now()
       const created: WorkoutExercise[] = refs.map((exerciseRef, i) => ({
         id: newId(),
@@ -98,8 +131,11 @@ export const workoutExercises = {
         await db.workoutExercises.put(row)
         await markDirty('workoutExercises', row.id)
         const previous = await workouts.previousSets(row.exerciseRef, workoutId)
+        let firstWeight = 0
         for (let i = 0; i < Math.max(previous.length, 1); i += 1) {
           const setId = newId()
+          const fill = prefillFor(previous, i)
+          if (i === 0) firstWeight = fill.weight
           await db.sets.put({
             id: setId,
             createdAt: timestamp,
@@ -109,13 +145,15 @@ export const workoutExercises = {
             orderIndex: i,
             type: 'working',
             ...BLANK_SET,
-            ...prefillFor(previous, i),
+            ...fill,
           })
           await markDirty('sets', setId)
         }
+        await insertWarmups(row.id, firstWeight, warmupCount(undefined, defaultCount), unit, timestamp)
       }
       return created.map((row) => row.id)
-    })
+      },
+    )
   },
 
   /**
@@ -156,12 +194,16 @@ export const workoutExercises = {
    * row by row from the new exercise's last session (LIB-10).
    */
   async swap(id: string, newRef: ExerciseRef, mode: SwapMode): Promise<void> {
-    await db.transaction('rw', db.workoutExercises, db.sets, db.workouts, db.syncState, async () => {
+    await db.transaction(
+      'rw',
+      [db.workoutExercises, db.sets, db.workouts, db.settings, db.syncState],
+      async () => {
       const existing = await db.workoutExercises.get(id)
       if (!existing || existing.deletedAt != null) throw new Error('Exercise not found')
       const rows = await db.sets.where('workoutExerciseId').equals(id).toArray()
-      const live = rows.filter((set) => set.deletedAt == null)
-      if (live.some((set) => set.completedAt != null)) {
+      const everyLive = rows.filter((set) => set.deletedAt == null)
+      const live = everyLive.filter((set) => set.type !== 'warmup')
+      if (everyLive.some((set) => set.completedAt != null)) {
         throw new Error('Cannot swap an exercise with checked sets')
       }
 
@@ -185,7 +227,15 @@ export const workoutExercises = {
           await db.sets.put(reset)
           await markDirty('sets', set.id)
         }
+        for (const warmup of everyLive.filter((set) => set.type === 'warmup')) {
+          await db.sets.put({ ...warmup, deletedAt: timestamp, updatedAt: timestamp })
+          await markDirty('sets', warmup.id)
+        }
+        const { unit, defaultCount } = await warmupPrefs()
+        const firstWeight = ordered.length > 0 ? (await db.sets.get(ordered[0].id))?.weight ?? 0 : 0
+        await insertWarmups(id, firstWeight, warmupCount(undefined, defaultCount), unit, timestamp)
       }
-    })
+      },
+    )
   },
 }

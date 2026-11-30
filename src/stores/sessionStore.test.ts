@@ -9,6 +9,7 @@ import { __resetRestTimerForTests, useRestTimerStore } from '@/stores/restTimerS
 import { exercise, seedProgram } from '@/workouts/test-fixtures'
 import { exerciseName } from '@/programs/model'
 import { useCustomExerciseStore } from '@/stores/customExerciseStore'
+import type { PadKey } from '@/workouts/model'
 
 const store = () => useSessionStore.getState()
 const settle = async () => {
@@ -1306,5 +1307,100 @@ describe('sessionStore - added exercises behave like planned ones (LG-013 QA)', 
     expect(readded.sets).toHaveLength(1)
     expect(readded.sets[0].completedAt).toBeUndefined()
     expect(store().focusedExerciseId).toBe(readded.exercise.id)
+  })
+})
+
+describe('sessionStore - warm-ups (LG-019)', () => {
+  beforeEach(async () => {
+    await resetDb()
+    store().reset()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    __resetRestTimerForTests()
+  })
+
+  const bench = () => store().exercises[0]
+  const ramp = () => bench().warmups.map((row) => [row.weight, row.reps])
+  const stored = async () =>
+    (await workouts.loadSession(store().workout!.id))!.exercises[0].warmups.map((row) => [
+      row.weight,
+      row.reps,
+    ])
+
+  /** Types `kg` into set 1's weight through the pad. */
+  function setFirstWeight(kg: string) {
+    store().openPad(bench().sets[0].id, 'weight', undefined, 'kg')
+    for (const key of kg) store().padKey(key as PadKey)
+    store().closePad()
+  }
+
+  it('WARM-1 inline override: the count adds and removes warm-ups, re-ramped while none is checked', async () => {
+    await startPush()
+    setFirstWeight('100')
+
+    await store().setWarmupCount(bench().exercise.id, 3, 'kg')
+    expect(ramp()).toEqual([
+      [50, 10],
+      [70, 5],
+      [85, 3],
+    ])
+    await settle()
+    expect(await stored()).toEqual(ramp())
+
+    await store().setWarmupCount(bench().exercise.id, 1, 'kg')
+    expect(ramp()).toEqual([[60, 5]])
+    await settle()
+    expect(await stored()).toEqual([[60, 5]])
+  })
+
+  it('WARM-4: changing set 1 weight re-ramps every warm-up until one is checked', async () => {
+    await startPush()
+    const ids = bench().warmups.map((row) => row.id)
+    // An edited warm-up is re-ramped too (decision 3).
+    store().openPad(ids[1], 'weight', undefined, 'kg')
+    for (const key of ['3', '3'] as const) store().padKey(key)
+    store().closePad()
+
+    setFirstWeight('100')
+    expect(bench().warmups.map((row) => row.id)).toEqual(ids)
+    expect(ramp()).toEqual([
+      [50, 8],
+      [75, 5],
+    ])
+    await settle()
+    expect(await stored()).toEqual(ramp())
+
+    store().toggleWarmup(ids[0], 'kg')
+    setFirstWeight('140')
+    expect(ramp()).toEqual([
+      [50, 8],
+      [75, 5],
+    ])
+    await settle()
+    expect(await stored()).toEqual([
+      [50, 8],
+      [75, 5],
+    ])
+  })
+
+  it('decision 2: only the check that leaves no unchecked warm-up starts a 60 s rest', async () => {
+    await startPush()
+    const onSetCompleted = vi.fn()
+    useRestTimerStore.setState({ onSetCompleted })
+    const [w1, w2] = bench().warmups
+
+    store().toggleWarmup(w1.id, 'kg')
+    expect(bench().warmups[0].completedAt).toBeTypeOf('number')
+    expect(useRestTimerStore.getState().endsAt).toBeNull()
+
+    store().toggleWarmup(w2.id, 'kg')
+    expect(useRestTimerStore.getState().totalSeconds).toBe(60)
+    expect(useRestTimerStore.getState().endsAt).toBeGreaterThan(Date.now() + 55_000)
+    expect(onSetCompleted).not.toHaveBeenCalled()
+    await settle()
+    const persisted = await workouts.loadSession(store().workout!.id)
+    expect(persisted!.exercises[0].warmups.every((row) => row.completedAt != null)).toBe(true)
   })
 })

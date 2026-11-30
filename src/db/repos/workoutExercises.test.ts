@@ -5,6 +5,7 @@ import { programs } from '@/db/repos/programs'
 import { workouts } from '@/db/repos/workouts'
 import { LastExerciseError, workoutExercises } from '@/db/repos/workoutExercises'
 import { sets } from '@/db/repos/sets'
+import { settings } from '@/db/repos/settings'
 import { exercise, seedProgram, setAllUnilateral } from '@/workouts/test-fixtures'
 
 const ref = (exerciseId: string) => ({ source: 'db' as const, exerciseId })
@@ -516,5 +517,53 @@ describe('workoutExercises insert and remove together (LG-013 QA)', () => {
     expect(row).toMatchObject({ exerciseRef: ref('curl'), swappedFrom: ref('x') })
     expect(row.targetsSnapshot).toBeUndefined()
     expect((await sets.listByWorkoutExercise(added)).map((s) => [s.weight, s.reps])).toEqual([[20, 12]])
+  })
+})
+
+describe('workoutExercises warm-ups (LG-019)', () => {
+  beforeEach(async () => {
+    await resetDb()
+  })
+
+  it('WARM-1: an added exercise starts with the Settings default warm-up count', async () => {
+    await settings.getOrInit()
+    await settings.update({ defaultWarmupSetCount: 3 })
+    const { id } = await startPush()
+    const [added] = await workoutExercises.insert(id, [ref('cable-curl')], { kind: 'end' })
+    const entry = (await workouts.loadSession(id))!.exercises.find((e) => e.exercise.id === added)!
+    expect(entry.warmups.map((row) => [row.type, row.orderIndex])).toEqual([
+      ['warmup', 0],
+      ['warmup', 1],
+      ['warmup', 2],
+    ])
+  })
+
+  it('a checked warm-up blocks Swap', async () => {
+    const { bench } = await startPush()
+    await sets.setCompleted(bench.warmups[0].id, true)
+    await expect(workoutExercises.swap(bench.exercise.id, ref('db-press'), 'reset')).rejects.toThrow(
+      'checked sets',
+    )
+  })
+
+  it('Swap with Reset rebuilds the warm-ups from the new set 1', async () => {
+    const { programId, pushId } = await seedProgram([exercise('bench'), exercise('db-press')])
+    const first = await workouts.startFromProgramDay(programId, pushId)
+    const press = (await workouts.loadSession(first))!.exercises[1].sets[0]
+    await sets.patch(press.id, { weight: 100, reps: 8 })
+    await sets.setCompleted(press.id, true)
+    await workouts.finish(first)
+
+    const id = await workouts.startFromProgramDay(programId, pushId)
+    const bench = (await workouts.loadSession(id))!.exercises[0]
+    await workoutExercises.swap(bench.exercise.id, ref('db-press'), 'reset')
+
+    const after = (await workouts.loadSession(id))!.exercises[0]
+    expect(after.sets[0].weight).toBe(100)
+    expect(after.warmups.map((row) => [row.weight, row.reps])).toEqual([
+      [50, 8],
+      [75, 5],
+    ])
+    for (const old of bench.warmups) expect((await db.sets.get(old.id))?.deletedAt).toBeTypeOf('number')
   })
 })

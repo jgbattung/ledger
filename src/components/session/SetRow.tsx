@@ -43,6 +43,7 @@ export function SetRow({
   onSwipeOpenChange,
   onRemove,
   divider = false,
+  warmup,
 }: {
   set: SetRecord
   number: number
@@ -59,6 +60,8 @@ export function SetRow({
   onRemove: () => void
   /** A hairline above the row, between sets where an L/R row is involved (10n). */
   divider?: boolean
+  /** Renders the warm-up variant (design-system 10s). `ramp` is the step text, e.g. "50% of 100". */
+  warmup?: { ramp?: string }
 }) {
   const unit = useUnit()
   const [drag, setDrag] = useState<number | null>(null)
@@ -69,6 +72,7 @@ export function SetRow({
   const noCheck = onToggle === undefined
   const dim = !noCheck && checked && !editing
   const grid = noCheck ? EDIT_ROW_GRID : ROW_GRID
+  const label = warmup ? `Warm-up ${number}` : `Set ${number}`
 
   const unilateral = set.unilateral
   const repsActive = pad?.field === 'reps'
@@ -123,13 +127,13 @@ export function SetRow({
           : `${value.reps}`
     const partialText = lineRepsActive ? pad.partial : value.partial ? `${value.partial}` : ''
     const partialPending = lineRepsActive && pad.mode === 'P' && pad.partial === ''
-    const showRir = withRir && (hasReps || checked || repsActive)
+    const showRir = withRir && !warmup && (hasReps || checked || repsActive)
     return (
       <>
         <div role="cell" className={cn(place[0], dim && 'opacity-50')}>
           <button
             type="button"
-            aria-label={`Set ${number} ${name}weight in ${unitName(unit)}`}
+            aria-label={`${label} ${name}weight in ${unitName(unit)}`}
             aria-current={weightActive ? 'true' : undefined}
             onClick={() => onOpenPad('weight', side)}
             className={cn(CELL, weightActive && 'bg-background ring-2 ring-ring')}
@@ -145,7 +149,7 @@ export function SetRow({
         <div role="cell" className={cn(place[1], dim && 'opacity-50')}>
           <button
             type="button"
-            aria-label={`Set ${number} ${name}reps${showRir ? `, RIR ${rirLabel(set.rir, set.rirIsPlus)}` : ''}`}
+            aria-label={`${label} ${name}reps${showRir ? `, RIR ${rirLabel(set.rir, set.rirIsPlus)}` : ''}`}
             aria-current={lineRepsActive ? 'true' : undefined}
             onClick={() => onOpenPad('reps', side)}
             className={cn(CELL, lineRepsActive && 'bg-background ring-2 ring-ring')}
@@ -218,11 +222,14 @@ export function SetRow({
     <div
       role="cell"
       className={cn(
-        'flex size-8 items-center justify-center rounded-full bg-secondary text-sm font-semibold tabular-nums',
+        'flex size-8 items-center justify-center rounded-full text-sm font-semibold tabular-nums',
+        warmup
+          ? 'border-[1.5px] border-dashed border-muted-foreground text-[13px] text-muted-foreground'
+          : 'bg-secondary',
         dim && 'opacity-50',
       )}
     >
-      {number}
+      {warmup ? `W${number}` : number}
     </div>
   )
 
@@ -232,7 +239,7 @@ export function SetRow({
         type="button"
         role="checkbox"
         aria-checked={checked}
-        aria-label={`Mark set ${number} ${checked ? 'not done' : 'done'}`}
+        aria-label={`Mark ${label.toLowerCase()} ${checked ? 'not done' : 'done'}`}
         onClick={onToggle}
         className="flex size-touch-min items-center justify-center rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
@@ -285,7 +292,7 @@ export function SetRow({
   return (
     <div
       role="row"
-      aria-label={`Set ${number}`}
+      aria-label={label}
       tabIndex={0}
       data-swipe-row={swipeOpen ? 'open' : undefined}
       onKeyDown={(event) => {
@@ -305,7 +312,7 @@ export function SetRow({
       >
         <button
           type="button"
-          aria-label={`Remove set ${number}`}
+          aria-label={`Remove ${label.toLowerCase()}`}
           tabIndex={swipeOpen ? 0 : -1}
           aria-hidden={swipeOpen ? undefined : true}
           onClick={onRemove}
@@ -371,7 +378,16 @@ export function SetRow({
               role="cell"
               className={cn('min-w-0 text-sm leading-tight tabular-nums', dim && 'opacity-50')}
             >
-              {prev ? (
+              {warmup ? (
+                warmup.ramp ? (
+                  <>
+                    <p className="truncate">{warmup.ramp}</p>
+                    <p className="text-xs text-muted-foreground">warm-up</p>
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">warm-up</span>
+                )
+              ) : prev ? (
                 <>
                   <p className="truncate">
                     {prev.text}

@@ -93,6 +93,9 @@ export function NumberPad({
   const { entry } = pad
   const weight = entry.field === 'weight'
   const selectedRir = activeSet.rirIsPlus ? 6 : activeSet.rir
+  // Warm-ups carry no RIR and no partial reps (design-system 10s).
+  const warmup = activeSet.type === 'warmup'
+  const noPartial = weight || warmup
 
   return (
     <div
@@ -100,7 +103,7 @@ export function NumberPad({
       aria-label="Number pad"
       className="max-h-[40svh] shrink-0 overflow-y-auto border-t border-border bg-card px-2 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]"
     >
-      {!weight ? (
+      {!weight && !warmup ? (
         <div className="flex items-center justify-between px-1 pb-1">
           <span className="mr-1 text-xs font-semibold text-muted-foreground">RIR</span>
           {RIR_VALUES.map((value) => {
@@ -139,18 +142,18 @@ export function NumberPad({
           type="button"
           aria-label="Partial reps"
           aria-pressed={entry.mode === 'P'}
-          disabled={weight}
+          disabled={noPartial}
           onClick={() => onKey('fp')}
           className={cn(
             KEY,
             'overflow-hidden bg-secondary p-0 text-base font-semibold',
-            weight && cn(DIMMED, 'bg-transparent'),
+            noPartial && cn(DIMMED, 'bg-transparent'),
           )}
         >
           <span
             className={cn(
               'flex h-full flex-1 items-center justify-center',
-              !weight && entry.mode === 'F' ? 'bg-foreground text-background' : 'text-muted-foreground',
+              !noPartial && entry.mode === 'F' ? 'bg-foreground text-background' : 'text-muted-foreground',
             )}
           >
             F
@@ -158,7 +161,7 @@ export function NumberPad({
           <span
             className={cn(
               'flex h-full flex-1 items-center justify-center border-l border-border',
-              !weight && entry.mode === 'P' ? 'bg-foreground text-background' : 'text-muted-foreground',
+              !noPartial && entry.mode === 'P' ? 'bg-foreground text-background' : 'text-muted-foreground',
             )}
           >
             P

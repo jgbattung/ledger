@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { programs, WorkoutInProgressError, type ProgramTree } from '@/db/repos'
 import { UpNextCard } from '@/components/programs/UpNextCard'
 import { buttonVariants } from '@/components/ui/button'
+import { programCompletePath } from '@/lib/paths'
 import { passState } from '@/programs/model'
 import { cn } from '@/lib/utils'
 import { useSessionStore } from '@/stores/sessionStore'
@@ -60,13 +61,14 @@ export function DashboardPage() {
   // A second tap before the reload lands would act on stale state.
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
-  const save = async (write: () => Promise<unknown>) => {
-    if (savingRef.current) return
+  const save = async <T,>(write: () => Promise<T>): Promise<T | undefined> => {
+    if (savingRef.current) return undefined
     savingRef.current = true
     setSaving(true)
     try {
-      await write()
+      const result = await write()
       await reload()
+      return result
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -97,7 +99,11 @@ export function DashboardPage() {
           ongoingDayId={workout?.programDayId ?? null}
           onStart={(dayId) => void startDay(active.program.id, dayId)}
           onCompleteRestDay={(dayId) =>
-            void save(() => programs.completeDay(active.program.id, dayId))
+            void save(() => programs.completeDay(active.program.id, dayId)).then((result) => {
+              if (result?.targetReached) {
+                navigate(programCompletePath(active.program.id), { state: { returnTo: '/' } })
+              }
+            })
           }
         />
       )}

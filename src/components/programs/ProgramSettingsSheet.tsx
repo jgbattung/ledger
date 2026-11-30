@@ -10,6 +10,7 @@ import {
   Repeat,
   Trash2,
 } from 'lucide-react'
+import { DayOrderSheet } from '@/components/programs/DayOrderSheet'
 import { ConfirmSheet } from '@/components/ui/confirm-sheet'
 import { SheetRow } from '@/components/ui/sheet-row'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -18,7 +19,7 @@ import { programs } from '@/db/repos'
 import type { ProgramDraft } from '@/programs/model'
 import { selectIsDirty, useProgramDraftStore } from '@/stores/programDraftStore'
 
-type Panel = 'name' | 'notes' | 'archive' | 'delete' | null
+type Panel = 'name' | 'notes' | 'dayOrder' | 'archive' | 'delete' | null
 
 /**
  * Program settings drawer. Name and notes edit the draft; deactivate, archive,
@@ -142,7 +143,13 @@ export function ProgramSettingsSheet({
             onClick={() => openPanel('notes')}
           />
           <SheetRow icon={Repeat} label={cyclesLabel} soon />
-          <SheetRow icon={ArrowUpDown} label="Day order" soon />
+          <SheetRow
+            icon={ArrowUpDown}
+            label="Day order"
+            value={`${draft.days.length} ${draft.days.length === 1 ? 'day' : 'days'}`}
+            disabled={draft.days.length < 2}
+            onClick={() => openPanel('dayOrder')}
+          />
           <SheetRow icon={Copy} label="Duplicate program" soon />
           {saved && draft.isActive ? (
             <SheetRow
@@ -201,6 +208,11 @@ export function ProgramSettingsSheet({
         multiline
         submitLabel="Save"
         onSubmit={(notes) => store().setNotes(notes)}
+      />
+      <DayOrderSheet
+        open={panel === 'dayOrder'}
+        onOpenChange={(next) => !next && setPanel(null)}
+        days={draft.days}
       />
       <ConfirmSheet
         open={panel === 'archive'}

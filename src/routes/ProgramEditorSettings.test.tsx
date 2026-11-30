@@ -23,7 +23,7 @@ describe('ProgramEditorPage - settings drawer', () => {
     useProgramDraftStore.getState().reset()
   })
 
-  it('renders the rows in order; the Soon rows are disabled', async () => {
+  it('renders the rows in order; the Soon rows are disabled and a one-day Day order is too', async () => {
     const user = userEvent.setup()
     const id = await seedProgram('PPL', ONE_DAY, { activate: true })
     renderEditor(`/programs/${id}`)
@@ -36,15 +36,16 @@ describe('ProgramEditorPage - settings drawer', () => {
       'NamePPL',
       'Notes',
       'Number of cycles',
-      'Day order',
+      'Day order1 day',
       'Duplicate program',
       'Deactivate program',
       'Archive program',
       'Delete program',
     ])
-    for (const name of ['Number of cycles', 'Day order', 'Duplicate program']) {
+    for (const name of ['Number of cycles', 'Duplicate program']) {
       expect(within(sheet).getByRole('button', { name: `${name} Soon` })).toBeDisabled()
     }
+    expect(within(sheet).getByRole('button', { name: /^Day order/ })).toBeDisabled()
   })
 
   it('reads "Number of weeks" for a 7-day draft', async () => {

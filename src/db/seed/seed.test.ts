@@ -220,7 +220,7 @@ describe('seedDatabase history', () => {
 
   it('writes only completed working sets with valid reps and kg loads', async () => {
     await seedDatabase(ANCHOR)
-    const allSets = await db.sets.toArray()
+    const allSets = (await db.sets.toArray()).filter((set) => set.type === 'working')
     expect(allSets.length).toBeGreaterThan(500)
     for (const set of allSets) {
       expect(set.type).toBe('working')

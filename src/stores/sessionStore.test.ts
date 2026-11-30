@@ -81,13 +81,13 @@ describe('sessionStore', () => {
     expect(stored).toMatchObject({ weight: 62.5, reps: 8, partialReps: 2 })
   })
 
-  it('Next walks weight, reps, next set, then the next exercise', async () => {
+  it('Next walks weight, reps, next set, then the next exercise (its warm-ups first)', async () => {
     await startPush()
     const [bench, fly] = store().exercises
     const last = bench.sets[bench.sets.length - 1]
     store().openPad(last.id, 'reps', undefined, 'kg')
     store().padNext()
-    expect(store().pad).toMatchObject({ setId: fly.sets[0].id })
+    expect(store().pad).toMatchObject({ setId: fly.warmups[0].id })
     expect(store().pad?.entry.field).toBe('weight')
     expect(store().focusedExerciseId).toBe(fly.exercise.id)
   })
@@ -734,14 +734,14 @@ describe('sessionStore - L/R sets (LG-012)', () => {
     expect(store().exercises[1].sets.every((row) => row.unilateral == null)).toBe(true)
   })
 
-  it('Next from the last L/R set right reps moves to the next exercise first set', async () => {
+  it('Next from the last L/R set right reps moves to the next exercise first warm-up', async () => {
     await startPush()
     const [bench, fly] = store().exercises
     store().setUnilateral(bench.exercise.id, true)
     const last = bench.sets.at(-1)!
     store().openPad(last.id, 'reps', 'R', 'kg')
     store().padNext()
-    expect(store().pad?.setId).toBe(fly.sets[0].id)
+    expect(store().pad?.setId).toBe(fly.warmups[0].id)
     expect(store().pad?.entry).toMatchObject({ field: 'weight' })
     expect(store().pad?.entry.side).toBeUndefined()
   })

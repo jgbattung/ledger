@@ -264,6 +264,7 @@ export const useWorkoutEditStore = create<EditState>((set, get) => {
             ...BLANK_SET,
             ...prefillFor(previous, i),
           })),
+          warmups: [],
         })
       }
 

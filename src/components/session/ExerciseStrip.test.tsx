@@ -15,6 +15,7 @@ const entry = (id: string, exerciseId: string): SessionExercise => ({
     exerciseRef: { source: 'db', exerciseId },
   },
   sets: [],
+  warmups: [],
 })
 
 describe('ExerciseStrip add tile', () => {

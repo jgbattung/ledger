@@ -1403,4 +1403,21 @@ describe('sessionStore - warm-ups (LG-019)', () => {
     const persisted = await workouts.loadSession(store().workout!.id)
     expect(persisted!.exercises[0].warmups.every((row) => row.completedAt != null)).toBe(true)
   })
+
+  it('checking the warm-up the pad is on closes the pad; checking another leaves it open', async () => {
+    await startPush()
+    const [w1, w2] = bench().warmups
+    store().openPad(w1.id, 'reps', undefined, 'kg')
+
+    store().toggleWarmup(w2.id, 'kg')
+    expect(store().pad?.setId).toBe(w1.id)
+    expect(store().pad?.entry.field).toBe('reps')
+
+    store().toggleWarmup(w1.id, 'kg')
+    expect(store().pad).toBeNull()
+    // No key reaches the hidden checked warm-up.
+    store().padKey('1')
+    expect(bench().warmups[0].reps).toBe(w1.reps)
+    expect(bench().warmups[0].completedAt).toBeTypeOf('number')
+  })
 })

@@ -4,10 +4,18 @@ import { ChevronDown, ChevronUp, ListChecks, Plus } from 'lucide-react'
 import { programs, type ProgramTree } from '@/db/repos'
 import { ProgramCard } from '@/components/programs/ProgramCard'
 import { buttonVariants } from '@/components/ui/button'
+import { cycleProgress } from '@/programs/model'
 import { cn } from '@/lib/utils'
 
-function SectionTitle({ children }: { children: string }) {
-  return <h2 className="mt-6 mb-2.5 text-xl font-semibold">{children}</h2>
+function SectionTitle({ children, aside }: { children: string; aside?: string }) {
+  return (
+    <div className="mt-6 mb-2.5 flex items-baseline justify-between gap-3">
+      <h2 className="text-xl font-semibold">{children}</h2>
+      {aside ? (
+        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{aside}</span>
+      ) : null}
+    </div>
+  )
 }
 
 function SkeletonCard() {
@@ -99,7 +107,13 @@ export function WorkoutPage() {
             <EmptyState />
           ) : (
             <>
-              <SectionTitle>Active Program</SectionTitle>
+              <SectionTitle
+                aside={
+                  active ? cycleProgress(active.program, active.days.length).label : undefined
+                }
+              >
+                Active Program
+              </SectionTitle>
               {active ? (
                 <ProgramCard
                   key={active.program.id}

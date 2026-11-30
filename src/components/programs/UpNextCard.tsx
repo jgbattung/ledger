@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
+  cycleProgress,
   dayAfter,
   exerciseName,
   isRestDay,
@@ -65,6 +66,7 @@ export function UpNextCard({
   const states = showingOngoing
     ? pass.states.map((state, i) => (i === ongoingIndex ? 'next' : state === 'next' ? 'upcoming' : state))
     : pass.states
+  const cycleLabel = cycleProgress(tree.program, days.length).label
   const day = days[nextIndex]
   const rest = isRestDay(day)
   const afterName = days[dayAfter(days.map((d) => d.id), completed, nextIndex)].name
@@ -81,6 +83,8 @@ export function UpNextCard({
           <span>{showingOngoing ? 'Ongoing' : 'Up next'}</span>
           <span aria-hidden="true">·</span>
           <span className="truncate">{name}</span>
+          <span aria-hidden="true">·</span>
+          <span className="shrink-0 tabular-nums">{cycleLabel}</span>
         </p>
         <h2 className="mt-1 text-2xl leading-tight font-semibold tracking-tight">{day.name}</h2>
         <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">

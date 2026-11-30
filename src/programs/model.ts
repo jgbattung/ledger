@@ -41,6 +41,8 @@ export type ProgramDraft = {
   notes?: string
   isActive: boolean
   isArchived: boolean
+  /** Planned number of cycles/weeks; absent = no target. */
+  targetCycleCount?: number
   days: DraftDay[]
 }
 
@@ -151,6 +153,7 @@ export function programTreeToDraft(tree: ProgramTree): ProgramDraft {
     notes: program.notes,
     isActive: program.isActive,
     isArchived: program.isArchived,
+    targetCycleCount: program.targetCycleCount,
     days: [...tree.days]
       .sort((a, b) => a.day.orderIndex - b.day.orderIndex)
       .map(({ day, exercises }) => ({

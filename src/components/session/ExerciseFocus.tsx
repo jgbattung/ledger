@@ -5,6 +5,7 @@ import { MergeSidesSheet } from '@/components/session/MergeSidesSheet'
 import { ExerciseNoteCard } from '@/components/session/ExerciseNoteCard'
 import { SetTable } from '@/components/session/SetTable'
 import { TargetsSheet } from '@/components/session/TargetsSheet'
+import { WarmupSheet } from '@/components/session/WarmupSheet'
 import { exercisePath } from '@/exercises/detail'
 import { exerciseName } from '@/programs/model'
 import { useUnit } from '@/settings/SettingsProvider'
@@ -47,6 +48,7 @@ export function ExerciseFocus({
   const [targetsOpen, setTargetsOpen] = useState(false)
   const [swapHint, setSwapHint] = useState(false)
   const [mergeOpen, setMergeOpen] = useState(false)
+  const [warmupOpen, setWarmupOpen] = useState(false)
   // Snapshot taken when the sheet opens: it stays mounted after confirming so it can animate closed.
   const [mergeShown, setMergeShown] = useState<{
     setNumber: number
@@ -57,10 +59,12 @@ export function ExerciseFocus({
   const pad = useSessionStore((state) => state.pad)
   const openSwipeSetId = useSessionStore((state) => state.openSwipeSetId)
   const previous = useSessionStore((state) => state.previousByExercise[entry.exercise.id])
-  const { exercise, sets } = entry
+  const { exercise, sets, warmups } = entry
+  const warmupsDone = warmups.filter((row) => row.completedAt != null).length
 
   const name = exerciseName(exercise.exerciseRef)
-  const canSwap = !sets.some((set) => set.completedAt != null)
+  const canSwap =
+    !sets.some((set) => set.completedAt != null) && warmupsDone === 0
   const unilateralOn = sets.some((set) => set.unilateral != null)
   const firstDiffering = sets.findIndex(sidesDiffer)
   const merged = firstDiffering >= 0 ? fromUnilateral(sets[firstDiffering]) : null
@@ -121,14 +125,15 @@ export function ExerciseFocus({
             Targets
           </span>
         </button>
-        <button
-          type="button"
-          disabled
-          className={CHIP}
-        >
-          <span className={cn(PILL, 'border-dashed border-muted-foreground text-muted-foreground')}>
+        <button type="button" onClick={() => setWarmupOpen(true)} className={CHIP}>
+          <span className={cn(PILL, 'border-border')}>
             <Flame className="size-4" aria-hidden="true" />
             Warm Up
+            {warmups.length > 0 ? (
+              <span className="text-muted-foreground tabular-nums">
+                {warmupsDone}/{warmups.length}
+              </span>
+            ) : null}
           </span>
         </button>
         <button
@@ -176,6 +181,8 @@ export function ExerciseFocus({
 
       <SetTable
         sets={sets}
+        warmups={warmups}
+        onToggleWarmup={(setId) => useSessionStore.getState().toggleWarmup(setId, unit)}
         previous={previous ?? []}
         snapshot={exercise.targetsSnapshot}
         pad={pad}
@@ -209,6 +216,17 @@ export function ExerciseFocus({
           }}
         />
       ) : null}
+
+      <WarmupSheet
+        open={warmupOpen}
+        onOpenChange={setWarmupOpen}
+        warmups={warmups}
+        firstWeight={sets[0]?.weight ?? 0}
+        onCountChange={(count) =>
+          void useSessionStore.getState().setWarmupCount(exercise.id, count, unit)
+        }
+        onUncheck={(setId) => useSessionStore.getState().toggleWarmup(setId, unit)}
+      />
 
       <TargetsSheet
         open={targetsOpen}

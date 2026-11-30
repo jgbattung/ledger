@@ -20,15 +20,17 @@ type Slot = {
   offset: number
   tree: ProgramTree
   dayIndex: number
+  /** 0-based pass through the program's rotation (the workout's cycle). */
+  pass: number
 }
 
 type LiftState = { kg: number; level: number | null }
 
 const FBEOD_FIRST_OFFSET = -84
-const FBEOD_DAYS = 28
+export const FBEOD_DAYS = 28
 const PPL_FIRST_OFFSET = -56
 /** Nine full six-day passes, then Push at -2 and Pull at -1. */
-const PPL_DAYS = 56
+export const PPL_DAYS = 56
 const MISSED_WORKOUTS = 3
 
 /** Programmed exercise and the exercise actually performed in its place. */
@@ -59,6 +61,7 @@ function buildSlots(trees: { ppl: ProgramTree; fbeod: ProgramTree }): Slot[] {
       offset: FBEOD_FIRST_OFFSET + i,
       tree: trees.fbeod,
       dayIndex: i % trees.fbeod.days.length,
+      pass: Math.floor(i / trees.fbeod.days.length),
     })
   }
   for (let i = 0; i < PPL_DAYS; i++) {
@@ -66,6 +69,7 @@ function buildSlots(trees: { ppl: ProgramTree; fbeod: ProgramTree }): Slot[] {
       offset: PPL_FIRST_OFFSET + i,
       tree: trees.ppl,
       dayIndex: i % trees.ppl.days.length,
+      pass: Math.floor(i / trees.ppl.days.length),
     })
   }
   return slots.filter((slot) => slot.tree.days[slot.dayIndex].exercises.length > 0)
@@ -151,7 +155,7 @@ export function buildHistory(input: {
       name: day.name,
       startedAt,
       status: discarded ? 'discarded' : 'finished',
-      cycleIndexAtTime: 0,
+      cycleIndexAtTime: slot.pass,
       ...(discarded ? {} : { finishedAt }),
       ...(note ? { notes: note } : {}),
       ...(paused ? { pausedAt: null, pausedMs } : {}),

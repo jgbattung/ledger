@@ -86,6 +86,19 @@ describe('seedDatabase programs', () => {
     expect(active[0].currentDayIndex).toBe(2)
   })
 
+  it('keeps cycle counters in step with history and PPL-R-UL below its target', async () => {
+    await seedDatabase(ANCHOR)
+    const byId = new Map((await db.programs.toArray()).map((program) => [program.id, program]))
+    for (const workout of await db.workouts.toArray()) {
+      const program = byId.get(workout.programId!)!
+      expect(workout.cycleIndexAtTime).toBeLessThanOrEqual(program.currentCycleIndex)
+    }
+    const ppl = await programByName(PPL_NAME)
+    expect(ppl.targetCycleCount).toBe(16)
+    expect(ppl.currentCycleIndex).toBeGreaterThan(0)
+    expect(ppl.currentCycleIndex).toBeLessThan(16)
+  })
+
   it('seeds four live programs: active, inactive, archived and an incomplete draft', async () => {
     await seedDatabase(ANCHOR)
     const live = await programs.listLive()

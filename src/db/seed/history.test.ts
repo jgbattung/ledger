@@ -112,7 +112,9 @@ describe('buildHistory calendar', () => {
       expect(workout.programName).toBe(tree.program.name)
       expect(workout.programDayId).toBe(day.id)
       expect(workout.name).toBe(day.name)
-      expect(workout.cycleIndexAtTime).toBe(0)
+      expect(workout.cycleIndexAtTime).toBe(
+        isFbeod ? Math.floor((offset + 84) / 4) : Math.floor((offset + 56) / 6),
+      )
 
       // Around 18:00 local (jitter -45..+60 min), never crossing into the next day.
       const started = new Date(workout.startedAt)

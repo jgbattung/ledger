@@ -77,6 +77,31 @@ describe('ProgramEditorPage - day actions and exercises', () => {
     expect(selectIsDirty(useProgramDraftStore.getState())).toBe(false)
   })
 
+  it('Cancel or the close button on Re-order exercises leaves the order unchanged', async () => {
+    const user = userEvent.setup()
+    await open([{ name: 'Push', ids: ['barbell-bench-press', 'pull-up', 'face-pull'] }])
+    const order = () =>
+      screen.getAllByRole('button', { name: /^Configure / }).map((b) => b.getAttribute('aria-label'))
+    const before = ['Configure Barbell Bench Press', 'Configure Pull-Up', 'Configure Face Pull']
+    expect(order()).toEqual(before)
+
+    for (const close of ['Cancel', 'Close']) {
+      await user.click(screen.getByRole('button', { name: 'Re-order' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Re-order exercises' })
+      // The sheet reopens on the saved order, not the last discarded one.
+      expect(within(sheet).getAllByRole('button', { name: /^Drag / }).map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Drag Barbell Bench Press',
+        'Drag Pull-Up',
+        'Drag Face Pull',
+      ])
+      await user.click(within(sheet).getByRole('button', { name: 'Move Face Pull up' }))
+      await user.click(within(sheet).getByRole('button', { name: close }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(order()).toEqual(before)
+      expect(selectIsDirty(useProgramDraftStore.getState())).toBe(false)
+    }
+  })
+
   it('on a rest day only Rename, Duplicate and Remove show', async () => {
     const user = userEvent.setup()
     await open()

@@ -247,8 +247,9 @@ export const workouts = {
    * then the program day is ticked via `programs.completeDay` OUTSIDE this
    * transaction (the programs repo never shares one with workout tables). A
    * deleted program or removed day is not an error for the workout.
+   * `targetReached` is true when this finish completed the program's target.
    */
-  async finish(id: string): Promise<void> {
+  async finish(id: string): Promise<{ targetReached: boolean }> {
     const workout = await db.transaction(
       'rw',
       [db.workouts, db.workoutExercises, db.sets, db.syncState],
@@ -282,12 +283,13 @@ export const workouts = {
 
     if (workout.programId && workout.programDayId) {
       try {
-        await programs.completeDay(workout.programId, workout.programDayId)
+        return await programs.completeDay(workout.programId, workout.programDayId)
       } catch (error) {
         const message = error instanceof Error ? error.message : ''
         if (message !== 'Program not found' && message !== 'Day not found') throw error
       }
     }
+    return { targetReached: false }
   },
 
   /**

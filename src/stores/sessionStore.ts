@@ -88,7 +88,8 @@ type SessionState = {
   pause: () => void
   /** Unfreezes the workout clock. No-op unless paused. */
   resume: () => void
-  finish: () => Promise<void>
+  /** `targetReached`: this finish completed the program's target cycle count. */
+  finish: () => Promise<{ targetReached: boolean }>
   discard: () => Promise<void>
   reset: () => void
 }
@@ -768,14 +769,15 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
     async finish() {
       const workout = get().workout
-      if (!workout) return
+      if (!workout) return { targetReached: false }
       await flushNotes()
       await queue
-      await workouts.finish(workout.id)
+      const result = await workouts.finish(workout.id)
       clearNoteState()
       writeNoteJournal(null)
       useRestTimerStore.getState().clear()
       set({ ...initial, hydrated: true })
+      return result
     },
 
     async discard() {

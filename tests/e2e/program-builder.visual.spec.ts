@@ -240,3 +240,53 @@ test('@visual per-exercise config mockup screens, both themes', async ({ page })
     }
   }
 });
+
+// LG-023: the Day order and Re-order exercises sheets, idle and mid-drag.
+const OUT_023 = path.join(root, 'test-results', 'lg-023-screens');
+
+for (const scheme of SCHEMES) {
+  test(`@visual reorder sheets (${scheme})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    const snap = async (name: string) => {
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: path.join(OUT_023, `${name}-${scheme}.png`) });
+    };
+
+    await page.goto('/workout');
+    await page.getByRole('link', { name: 'Create your first program' }).click();
+    await page.getByLabel('Program name').fill('Push Pull Legs');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await renameDay(page, 'Push');
+    for (const exercise of ['Barbell Bench Press', 'Pull-Up', 'Cable Lateral Raise']) {
+      await addExercises(page, exercise, [new RegExp(`^${exercise}(?![a-z]| To| from)`)]);
+    }
+    for (const name of ['Pull', 'Legs', 'Rest']) {
+      await page.getByRole('button', { name: 'Day', exact: true }).click();
+      await renameDay(page, name);
+    }
+
+    // Day order: idle, then mid-drag of the last day.
+    await page.getByRole('button', { name: 'Program settings' }).click();
+    await page.getByRole('button', { name: /^Day order/ }).click();
+    const days = page.getByRole('dialog', { name: 'Day order' });
+    await expect(days).toBeVisible();
+    await snap('day-order-idle');
+    const grip = days.getByRole('button', { name: 'Drag Rest' });
+    const box = (await grip.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y - 90, { steps: 8 });
+    await snap('day-order-dragging');
+    await page.mouse.up();
+    await days.getByRole('button', { name: 'Cancel' }).click();
+    await expect(days).toBeHidden();
+
+    // Re-order exercises on the Push day.
+    await page.getByRole('tab', { name: 'Push', exact: true }).click();
+    await page.getByRole('button', { name: 'Re-order' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Re-order exercises' });
+    await expect(sheet).toBeVisible();
+    await snap('reorder-exercises-idle');
+  });
+}

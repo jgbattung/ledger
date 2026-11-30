@@ -528,6 +528,8 @@ export const useSessionStore = create<SessionState>((set, get) => {
         return
       }
       mapSets(setId, (row) => ({ ...row, completedAt: Date.now() }))
+      // A checked warm-up leaves the table, so a pad on it closes.
+      if (get().pad?.setId === setId) set({ pad: null })
       writeCompleted(setId, true)
       get().resume()
       // No rest between warm-ups; only the one that leaves none unchecked starts one.

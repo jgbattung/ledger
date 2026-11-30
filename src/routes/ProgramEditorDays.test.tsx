@@ -23,12 +23,11 @@ describe('ProgramEditorPage - day actions and exercises', () => {
     useProgramDraftStore.getState().reset()
   })
 
-  it('shows the five chips with exact names; Re-order and Duplicate are disabled', async () => {
+  it('shows the five chips with exact names; Duplicate is disabled and Re-order is enabled', async () => {
     await open()
-    for (const name of ['Rename', 'Change to Rest', 'Remove']) {
+    for (const name of ['Rename', 'Re-order', 'Change to Rest', 'Remove']) {
       expect(screen.getByRole('button', { name })).toBeEnabled()
     }
-    expect(screen.getByRole('button', { name: 'Re-order' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeDisabled()
   })
 

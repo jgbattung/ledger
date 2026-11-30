@@ -1,9 +1,10 @@
 import { useId, useState, type ComponentType } from 'react'
-import { ArrowUpDown, Copy, Moon, Pencil, Trash2 } from 'lucide-react'
+import { ArrowUpDown, Copy, Equal, Moon, Pencil, Trash2 } from 'lucide-react'
+import { ReorderSheet } from '@/components/programs/ReorderSheet'
 import { ConfirmSheet } from '@/components/ui/confirm-sheet'
 import { TextFieldSheet } from '@/components/ui/text-field-sheet'
 import { cn } from '@/lib/utils'
-import { isRestDay } from '@/programs/model'
+import { exerciseName, formatTargets, isRestDay } from '@/programs/model'
 import type { DraftDay } from '@/programs/model'
 
 type ChipProps = {
@@ -53,23 +54,26 @@ function Chip({ label, icon: Icon, onClick, soon, destructive, disabled }: ChipP
 }
 
 /**
- * The five day action chips: Rename, Re-order (soon), Duplicate (soon),
+ * The five day action chips: Rename, Re-order, Duplicate (soon),
  * Change to Rest, Remove. Rest days hide Change to Rest and Re-order.
  */
 export function DayActions({
   day,
   isOnlyDay,
   onRename,
+  onReorder,
   onChangeToRest,
   onRemove,
 }: {
   day: DraftDay
   isOnlyDay: boolean
   onRename: (name: string) => void
+  onReorder: (orderedIds: string[]) => void
   onChangeToRest: () => void
   onRemove: () => void
 }) {
   const [renameOpen, setRenameOpen] = useState(false)
+  const [reorderOpen, setReorderOpen] = useState(false)
   const [restOpen, setRestOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
   const rest = isRestDay(day)
@@ -80,7 +84,14 @@ export function DayActions({
     <>
       <div className="-mr-4 mt-2 flex gap-2 overflow-x-auto pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Chip label="Rename" icon={Pencil} onClick={() => setRenameOpen(true)} />
-        {rest ? null : <Chip label="Re-order" icon={ArrowUpDown} soon />}
+        {rest ? null : (
+          <Chip
+            label="Re-order"
+            icon={ArrowUpDown}
+            disabled={count < 2}
+            onClick={() => setReorderOpen(true)}
+          />
+        )}
         <Chip label="Duplicate" icon={Copy} soon />
         {rest ? null : <Chip label="Change to Rest" icon={Moon} onClick={() => setRestOpen(true)} />}
         <Chip
@@ -100,6 +111,34 @@ export function DayActions({
         initialValue={day.name}
         submitLabel="Save"
         onSubmit={onRename}
+      />
+      <ReorderSheet
+        open={reorderOpen}
+        onOpenChange={setReorderOpen}
+        title="Re-order exercises"
+        description={day.name}
+        items={day.exercises}
+        itemLabel={(exercise) => exerciseName(exercise.exerciseRef)}
+        onSave={onReorder}
+        renderItem={(exercise, handle) => (
+          <>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px]">{exerciseName(exercise.exerciseRef)}</p>
+              <p className="truncate text-[13px] tabular-nums text-muted-foreground">
+                {formatTargets(exercise) ?? 'No targets yet'}
+              </p>
+            </div>
+            <button
+              {...handle}
+              className={cn(
+                handle.className,
+                'flex size-touch-min shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+              )}
+            >
+              <Equal className="size-5" aria-hidden="true" />
+            </button>
+          </>
+        )}
       />
       <ConfirmSheet
         open={restOpen}

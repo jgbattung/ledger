@@ -37,6 +37,10 @@ type ProgramDraftState = {
   togglePick: (ref: ExerciseRef) => void
   clearPicks: () => void
   removeExercise: (dayId: string, exerciseId: string) => void
+  /** Reorders the days; ignored unless `orderedIds` is a permutation of the day ids. */
+  reorderDays: (orderedIds: string[]) => void
+  /** Reorders one day's exercises; ignored unless `orderedIds` is a permutation. */
+  reorderExercises: (dayId: string, orderedIds: string[]) => void
   updateExercise: (dayId: string, exerciseId: string, targets: ExerciseTargets) => void
   closeNamePrompt: () => void
   commit: (opts?: { activate?: boolean }) => Promise<void>
@@ -62,6 +66,20 @@ function mapDay(
 ): ProgramDraft | null {
   if (!draft || !draft.days.some((day) => day.id === dayId)) return draft
   return { ...draft, days: draft.days.map((day) => (day.id === dayId ? fn(day) : day)) }
+}
+
+/** Items rebuilt in `orderedIds` order, or null when it is not a permutation of their ids. */
+function permute<T extends { id: string }>(items: T[], orderedIds: string[]): T[] | null {
+  if (orderedIds.length !== items.length) return null
+  const byId = new Map(items.map((item) => [item.id, item]))
+  const result: T[] = []
+  for (const id of orderedIds) {
+    const item = byId.get(id)
+    if (!item) return null
+    byId.delete(id)
+    result.push(item)
+  }
+  return result
 }
 
 export const useProgramDraftStore = create<ProgramDraftState>((set, get) => ({
@@ -159,6 +177,20 @@ export const useProgramDraftStore = create<ProgramDraftState>((set, get) => ({
         ...day,
         exercises: day.exercises.filter((e) => e.id !== exerciseId),
       })),
+    })),
+
+  reorderDays: (orderedIds) =>
+    set(({ draft }) => {
+      const days = draft && permute(draft.days, orderedIds)
+      return draft && days ? { draft: { ...draft, days } } : {}
+    }),
+
+  reorderExercises: (dayId, orderedIds) =>
+    set(({ draft }) => ({
+      draft: mapDay(draft, dayId, (day) => {
+        const exercises = permute(day.exercises, orderedIds)
+        return exercises ? { ...day, exercises } : day
+      }),
     })),
 
   // Absent values stay undefined (never null or ""), in canonical key order,

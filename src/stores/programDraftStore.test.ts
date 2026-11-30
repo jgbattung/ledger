@@ -82,6 +82,30 @@ describe('programDraftStore', () => {
     expect(draft().days[0].exercises).toEqual([])
   })
 
+  it('reordering days or exercises makes the draft dirty, and the original order reads clean', async () => {
+    store().startNew()
+    store().addDay()
+    store().addDay()
+    const dayId = draft().days[0].id
+    store().addExercises(dayId, [ref('a'), ref('b'), ref('c')])
+    await store().commit()
+    expect(dirty()).toBe(false)
+
+    const days = draft().days.map((d) => d.id)
+    store().reorderDays([days[2], days[0], days[1]])
+    expect(draft().days.map((d) => d.id)).toEqual([days[2], days[0], days[1]])
+    expect(dirty()).toBe(true)
+    store().reorderDays(days)
+    expect(dirty()).toBe(false)
+
+    const exercises = draft().days[0].exercises.map((e) => e.id)
+    store().reorderExercises(dayId, [exercises[1], exercises[2], exercises[0]])
+    expect(draft().days[0].exercises.map((e) => e.exerciseRef.exerciseId)).toEqual(['b', 'c', 'a'])
+    expect(dirty()).toBe(true)
+    store().reorderExercises(dayId, exercises)
+    expect(dirty()).toBe(false)
+  })
+
   it('commit persists and clears dirty', async () => {
     store().startNew()
     store().setName('PPL')

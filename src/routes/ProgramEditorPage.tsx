@@ -153,6 +153,7 @@ export function ProgramEditorPage() {
             day={day}
             isOnlyDay={draft.days.length === 1}
             onRename={(name) => store().renameDay(day.id, name)}
+            onReorder={(ids) => store().reorderExercises(day.id, ids)}
             onChangeToRest={() => store().changeDayToRest(day.id)}
             onRemove={() => store().removeDay(day.id)}
           />

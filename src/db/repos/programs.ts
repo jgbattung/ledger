@@ -131,6 +131,17 @@ export const programs = {
     await patchLiveProgram(id, { isActive: false })
   },
 
+  /** Removes the target ("Keep going"); counting continues. */
+  async clearTarget(id: string): Promise<void> {
+    await db.transaction('rw', db.programs, db.syncState, async () => {
+      const program = await db.programs.get(id)
+      if (!program || program.deletedAt != null) return
+      const { targetCycleCount: _removed, ...rest } = program
+      await db.programs.put({ ...rest, updatedAt: now() })
+      await markDirty('programs', id)
+    })
+  },
+
   async archive(id: string): Promise<void> {
     await patchLiveProgram(id, { isArchived: true, isActive: false })
   },
@@ -222,6 +233,7 @@ export const programs = {
             deletedAt: null,
             name: draft.name,
             notes: draft.notes,
+            ...(draft.targetCycleCount != null && { targetCycleCount: draft.targetCycleCount }),
             isActive: false,
             isArchived: false,
             currentDayIndex: 0,
@@ -229,11 +241,19 @@ export const programs = {
             currentCycleIndex: 0,
           })
           await markDirty('programs', draft.id)
-        } else if (hasChanged(existingProgram, { name: draft.name, notes: draft.notes })) {
-          await db.programs.put({
-            ...existingProgram,
+        } else if (
+          hasChanged(existingProgram, {
             name: draft.name,
             notes: draft.notes,
+            targetCycleCount: draft.targetCycleCount,
+          })
+        ) {
+          const { targetCycleCount: _previous, ...rest } = existingProgram
+          await db.programs.put({
+            ...rest,
+            name: draft.name,
+            notes: draft.notes,
+            ...(draft.targetCycleCount != null && { targetCycleCount: draft.targetCycleCount }),
             updatedAt: timestamp,
           })
           await markDirty('programs', draft.id)

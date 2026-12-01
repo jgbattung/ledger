@@ -112,11 +112,11 @@ export function SessionPage() {
     finishing.current = true
     try {
       const result = await useSessionStore.getState().finish()
-      // Crossing the target opens the completion page; its Close lands on the summary.
+      // Crossing the target opens the completion page; its Close lands on the summary as Finish opens it.
       if (result?.targetReached && programId) {
         leaveTo.current = {
           to: programCompletePath(programId),
-          state: { returnTo: workoutPath(workout.id) },
+          state: { returnTo: workoutPath(workout.id), returnState: { fromFinish: true } },
         }
       }
     } catch {

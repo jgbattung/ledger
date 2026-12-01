@@ -45,7 +45,7 @@ type Loaded = { tree: ProgramTree; stats: CycleRunStats }
 /**
  * Full-screen completion page (`/programs/:programId/complete`, design-system 17).
  * Opens only on the tick that crosses the target. Close, Keep going and Wrap up
- * all leave to `state.returnTo` (or the Dashboard). A missing, deleted or
+ * all leave to `state.returnTo` with `state.returnState` (or the Dashboard). A missing, deleted or
  * not-yet-complete program redirects there instead.
  */
 export function ProgramCompletePage() {
@@ -53,7 +53,9 @@ export function ProgramCompletePage() {
   const location = useLocation()
   const navigate = useNavigate()
   const unit = useUnit()
-  const returnTo = (location.state as { returnTo?: string } | null)?.returnTo ?? '/'
+  const routeState = location.state as { returnTo?: string; returnState?: unknown } | null
+  const returnTo = routeState?.returnTo ?? '/'
+  const returnState = routeState?.returnState
   const [loaded, setLoaded] = useState<Loaded | 'redirect' | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -78,9 +80,9 @@ export function ProgramCompletePage() {
     }
   }, [programId])
 
-  const leave = () => navigate(returnTo, { replace: true })
+  const leave = () => navigate(returnTo, { replace: true, state: returnState })
 
-  if (!programId || loaded === 'redirect') return <Navigate to={returnTo} replace />
+  if (!programId || loaded === 'redirect') return <Navigate to={returnTo} state={returnState} replace />
   if (!loaded) return null
 
   const { tree, stats } = loaded

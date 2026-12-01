@@ -3,7 +3,7 @@ import { db } from '@/db/ledger'
 import { newId, now } from '@/db/ids'
 import { programs } from '@/db/repos/programs'
 import { buildCustomExercises, buildDeletedCustomHistory, SSB_SINCE_DAYS } from '@/db/seed/custom'
-import { buildHistory } from '@/db/seed/history'
+import { buildHistory, FBEOD_DAYS, PPL_DAYS } from '@/db/seed/history'
 import {
   ARCHIVED_NAME,
   FBEOD_NAME,
@@ -129,6 +129,15 @@ export function seedDatabase(anchor: number = Date.now()): Promise<void> {
     for (const draft of drafts) await programs.saveTree(draft)
     await programs.archive(archived.id)
     await programs.setActive(ppl.id)
+    // Whole passes first, so the counters match the cycle each workout is stamped with.
+    for (const [program, spanDays] of [
+      [ppl, PPL_DAYS],
+      [fbeod, FBEOD_DAYS],
+    ] as const) {
+      for (let pass = 0; pass < Math.floor(spanDays / program.days.length); pass++) {
+        for (const day of program.days) await programs.completeDay(program.id, day.id)
+      }
+    }
     await programs.completeDay(ppl.id, dayId(PUSH_DAY))
     await programs.completeDay(ppl.id, dayId(PULL_DAY))
 

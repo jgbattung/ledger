@@ -41,6 +41,8 @@ export type ProgramDraft = {
   notes?: string
   isActive: boolean
   isArchived: boolean
+  /** Planned number of cycles/weeks; absent = no target. */
+  targetCycleCount?: number
   days: DraftDay[]
 }
 
@@ -151,6 +153,7 @@ export function programTreeToDraft(tree: ProgramTree): ProgramDraft {
     notes: program.notes,
     isActive: program.isActive,
     isArchived: program.isArchived,
+    targetCycleCount: program.targetCycleCount,
     days: [...tree.days]
       .sort((a, b) => a.day.orderIndex - b.day.orderIndex)
       .map(({ day, exercises }) => ({
@@ -232,4 +235,43 @@ export function secondsToRestDigits(seconds: number | undefined): string {
   if (seconds === undefined) return ''
   const digits = String(Math.floor(seconds / 60) * 100 + (seconds % 60))
   return digits
+}
+
+export type CycleProgress = {
+  noun: 'week' | 'cycle'
+  /** Capitalised noun: "Week" / "Cycle". */
+  Noun: 'Week' | 'Cycle'
+  /** Lowercase plural: "weeks" / "cycles". */
+  nouns: 'weeks' | 'cycles'
+  /** The cycle you are in (completed rotations + 1). */
+  current: number
+  target: number | null
+  isComplete: boolean
+  /** "Cycle 15", "Cycle 15 of 16", or when complete "16 of 16 cycles done". */
+  label: string
+  /** Program settings row label. */
+  settingsLabel: string
+}
+
+/**
+ * Every cycle/week string comes from here. A program of exactly 7 days reads
+ * as weeks; any other length reads as cycles. Completion is derived, never stored.
+ */
+export function cycleProgress(
+  program: { currentCycleIndex: number; targetCycleCount?: number },
+  dayCount: number,
+): CycleProgress {
+  const isWeek = dayCount === 7
+  const noun = isWeek ? 'week' : 'cycle'
+  const Noun = isWeek ? 'Week' : 'Cycle'
+  const nouns = isWeek ? 'weeks' : 'cycles'
+  const target = program.targetCycleCount ?? null
+  const current = program.currentCycleIndex + 1
+  const isComplete = target != null && program.currentCycleIndex >= target
+  const label = isComplete
+    ? `${target} of ${target} ${nouns} done`
+    : target != null
+      ? `${Noun} ${current} of ${target}`
+      : `${Noun} ${current}`
+  return { noun, Noun, nouns, current, target, isComplete, label, settingsLabel: `Number of ${nouns}` }
 }

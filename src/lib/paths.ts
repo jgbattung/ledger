@@ -9,3 +9,6 @@ export const workoutEditAddPath = (id: string) => `/workouts/${id}/edit/add`
 
 /** The share-image preview for a workout (LG-014). */
 export const workoutSharePath = (id: string) => `/workouts/${id}/share`
+
+/** The full-screen "program complete" page (LG-024). */
+export const programCompletePath = (id: string) => `/programs/${id}/complete`

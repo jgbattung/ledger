@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { programs, WorkoutInProgressError, type ProgramTree } from '@/db/repos'
+import { CompletionBanner } from '@/components/programs/CompletionBanner'
 import { UpNextCard } from '@/components/programs/UpNextCard'
 import { buttonVariants } from '@/components/ui/button'
-import { passState } from '@/programs/model'
+import { programCompletePath } from '@/lib/paths'
+import { cycleProgress, passState } from '@/programs/model'
 import { cn } from '@/lib/utils'
 import { useSessionStore } from '@/stores/sessionStore'
 import { useInProgressWorkout } from '@/stores/useInProgressWorkout'
@@ -60,13 +62,14 @@ export function DashboardPage() {
   // A second tap before the reload lands would act on stale state.
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
-  const save = async (write: () => Promise<unknown>) => {
-    if (savingRef.current) return
+  const save = async <T,>(write: () => Promise<T>): Promise<T | undefined> => {
+    if (savingRef.current) return undefined
     savingRef.current = true
     setSaving(true)
     try {
-      await write()
+      const result = await write()
       await reload()
+      return result
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -89,17 +92,26 @@ export function DashboardPage() {
       ) : !active || nextIndex === -1 ? (
         <NoActiveProgram />
       ) : (
-        <UpNextCard
-          tree={active}
-          saving={saving}
-          starting={starting}
-          ongoing={workout != null}
-          ongoingDayId={workout?.programDayId ?? null}
-          onStart={(dayId) => void startDay(active.program.id, dayId)}
-          onCompleteRestDay={(dayId) =>
-            void save(() => programs.completeDay(active.program.id, dayId))
-          }
-        />
+        <>
+          {cycleProgress(active.program, active.days.length).isComplete ? (
+            <CompletionBanner tree={active} onChanged={reload} />
+          ) : null}
+          <UpNextCard
+            tree={active}
+            saving={saving}
+            starting={starting}
+            ongoing={workout != null}
+            ongoingDayId={workout?.programDayId ?? null}
+            onStart={(dayId) => void startDay(active.program.id, dayId)}
+            onCompleteRestDay={(dayId) =>
+              void save(() => programs.completeDay(active.program.id, dayId)).then((result) => {
+                if (result?.targetReached) {
+                  navigate(programCompletePath(active.program.id), { state: { returnTo: '/' } })
+                }
+              })
+            }
+          />
+        </>
       )}
     </div>
   )

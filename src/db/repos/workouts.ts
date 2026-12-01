@@ -25,6 +25,14 @@ export type WorkoutSession = {
 
 export type { WorkoutEditDraft }
 
+export type CycleRunStats = {
+  workouts: number
+  workingSets: number
+  volumeKg: number
+  firstStartedAt: number | null
+  lastFinishedAt: number | null
+}
+
 export type ExerciseHistoryEntry = { workout: Workout; sets: SetRecord[] }
 
 const byOrder = <T extends { orderIndex: number }>(a: T, b: T) => a.orderIndex - b.orderIndex
@@ -165,6 +173,47 @@ export const workouts = {
     return { workout, exercises }
   },
 
+  /**
+   * Totals for a program's finished, non-deleted workouts logged in cycles
+   * `fromCycle <= cycleIndexAtTime < toCycle`. Working sets are completed
+   * `working` sets; volume is `weight * reps` (partial reps never add).
+   * Read-only.
+   */
+  async cycleRunStats(programId: string, fromCycle: number, toCycle: number): Promise<CycleRunStats> {
+    const finished = await db.workouts.where('status').equals('finished').toArray()
+    const inRange = finished.filter(
+      (row) =>
+        row.deletedAt == null &&
+        row.programId === programId &&
+        row.cycleIndexAtTime != null &&
+        row.cycleIndexAtTime >= fromCycle &&
+        row.cycleIndexAtTime < toCycle,
+    )
+    const stats: CycleRunStats = {
+      workouts: inRange.length,
+      workingSets: 0,
+      volumeKg: 0,
+      firstStartedAt: null,
+      lastFinishedAt: null,
+    }
+    for (const workout of inRange) {
+      stats.firstStartedAt = Math.min(stats.firstStartedAt ?? workout.startedAt, workout.startedAt)
+      const finishedAt = workout.finishedAt ?? workout.startedAt
+      stats.lastFinishedAt = Math.max(stats.lastFinishedAt ?? finishedAt, finishedAt)
+      const exercises = (await db.workoutExercises.where('workoutId').equals(workout.id).toArray())
+        .filter((row) => row.deletedAt == null)
+      for (const exercise of exercises) {
+        const rows = await db.sets.where('workoutExerciseId').equals(exercise.id).toArray()
+        for (const set of rows) {
+          if (set.deletedAt != null || set.type !== 'working' || set.completedAt == null) continue
+          stats.workingSets += 1
+          stats.volumeKg += set.weight * set.reps
+        }
+      }
+    }
+    return stats
+  },
+
   async setNotes(id: string, notes: string): Promise<void> {
     await baseRepo.update(id, { notes })
   },
@@ -247,8 +296,9 @@ export const workouts = {
    * then the program day is ticked via `programs.completeDay` OUTSIDE this
    * transaction (the programs repo never shares one with workout tables). A
    * deleted program or removed day is not an error for the workout.
+   * `targetReached` is true when this finish completed the program's target.
    */
-  async finish(id: string): Promise<void> {
+  async finish(id: string): Promise<{ targetReached: boolean }> {
     const workout = await db.transaction(
       'rw',
       [db.workouts, db.workoutExercises, db.sets, db.syncState],
@@ -282,12 +332,13 @@ export const workouts = {
 
     if (workout.programId && workout.programDayId) {
       try {
-        await programs.completeDay(workout.programId, workout.programDayId)
+        return await programs.completeDay(workout.programId, workout.programDayId)
       } catch (error) {
         const message = error instanceof Error ? error.message : ''
         if (message !== 'Program not found' && message !== 'Day not found') throw error
       }
     }
+    return { targetReached: false }
   },
 
   /**

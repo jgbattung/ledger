@@ -4,6 +4,7 @@ import type { DraftDay, DraftExercise, ProgramDraft } from '@/programs/model'
 
 export const PPL_NAME = 'PPL-R-UL'
 export const FBEOD_NAME = 'FBEOD'
+export const PPL_TARGET_CYCLES = 16
 export const ARCHIVED_NAME = 'Old 5x5'
 export const DRAFT_NAME = 'Arm Day (draft)'
 
@@ -116,6 +117,9 @@ export function buildSeedDrafts(custom: { ssbSquatId?: string } = {}): ProgramDr
     ]),
     day('Rest'),
   ])
+
+  // A 16-cycle program, part-way through (the seed advances it through its history).
+  ppl.targetCycleCount = PPL_TARGET_CYCLES
 
   const archived = draft(ARCHIVED_NAME, [
     day('A', [

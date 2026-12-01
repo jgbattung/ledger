@@ -20,15 +20,23 @@ export const PPL_SIX: SeedDay[] = [
  */
 export async function seedActiveProgram(
   page: Page,
-  opts: { name?: string; days?: SeedDay[]; doneDays?: string[] } = {},
+  opts: {
+    name?: string;
+    days?: SeedDay[];
+    doneDays?: string[];
+    currentCycleIndex?: number;
+    targetCycleCount?: number;
+  } = {},
 ) {
   const name = opts.name ?? 'Push Pull Legs';
   const days = opts.days ?? PPL_SIX;
   const doneDays = opts.doneDays ?? [];
+  const currentCycleIndex = opts.currentCycleIndex ?? 0;
+  const targetCycleCount = opts.targetCycleCount;
   await page.goto('/workout');
   await page.getByRole('heading', { name: 'Workout', exact: true }).waitFor();
   await page.evaluate(
-    async ({ name, days, doneDays }) => {
+    async ({ name, days, doneDays, currentCycleIndex, targetCycleCount }) => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open('ledger');
         request.onsuccess = () => resolve(request.result);
@@ -51,7 +59,8 @@ export async function seedActiveProgram(
           isArchived: false,
           currentDayIndex: Math.max(firstUndone, 0),
           completedDayIds,
-          currentCycleIndex: 0,
+          currentCycleIndex,
+          ...(targetCycleCount != null ? { targetCycleCount } : {}),
         },
       ]);
       days.forEach((day, i) => {
@@ -80,7 +89,7 @@ export async function seedActiveProgram(
       });
       db.close();
     },
-    { name, days, doneDays },
+    { name, days, doneDays, currentCycleIndex, targetCycleCount },
   );
   await page.reload();
 }

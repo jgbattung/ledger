@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, ChevronUp, ListChecks, Plus } from 'lucide-react'
 import { programs, type ProgramTree } from '@/db/repos'
 import { ProgramCard } from '@/components/programs/ProgramCard'
 import { buttonVariants } from '@/components/ui/button'
+import { cycleProgress } from '@/programs/model'
+import { programCompletePath } from '@/lib/paths'
 import { cn } from '@/lib/utils'
 
-function SectionTitle({ children }: { children: string }) {
-  return <h2 className="mt-6 mb-2.5 text-xl font-semibold">{children}</h2>
+function SectionTitle({ children, aside }: { children: string; aside?: string }) {
+  return (
+    <div className="mt-6 mb-2.5 flex items-baseline justify-between gap-3">
+      <h2 className="text-xl font-semibold">{children}</h2>
+      {aside ? (
+        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{aside}</span>
+      ) : null}
+    </div>
+  )
 }
 
 function SkeletonCard() {
@@ -35,6 +44,7 @@ function EmptyState() {
 export function WorkoutPage() {
   const [trees, setTrees] = useState<ProgramTree[] | null>(null)
   const [archivedOpen, setArchivedOpen] = useState(false)
+  const navigate = useNavigate()
 
   const reload = useCallback(async () => {
     setTrees(await programs.listTrees())
@@ -43,13 +53,14 @@ export function WorkoutPage() {
   // A second tap before the reload lands would act on stale state.
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
-  const save = async (write: () => Promise<unknown>) => {
-    if (savingRef.current) return
+  const save = async <T,>(write: () => Promise<T>): Promise<T | undefined> => {
+    if (savingRef.current) return undefined
     savingRef.current = true
     setSaving(true)
     try {
-      await write()
+      const result = await write()
       await reload()
+      return result
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -99,7 +110,13 @@ export function WorkoutPage() {
             <EmptyState />
           ) : (
             <>
-              <SectionTitle>Active Program</SectionTitle>
+              <SectionTitle
+                aside={
+                  active ? cycleProgress(active.program, active.days.length).label : undefined
+                }
+              >
+                Active Program
+              </SectionTitle>
               {active ? (
                 <ProgramCard
                   key={active.program.id}
@@ -109,7 +126,13 @@ export function WorkoutPage() {
                     completedDayIds: active.program.completedDayIds ?? [],
                     saving,
                     onCompleteDay: (dayId) =>
-                      void save(() => programs.completeDay(active.program.id, dayId)),
+                      void save(() => programs.completeDay(active.program.id, dayId)).then((result) => {
+                        if (result?.targetReached) {
+                          navigate(programCompletePath(active.program.id), {
+                            state: { returnTo: '/workout' },
+                          })
+                        }
+                      }),
                     onUncompleteDay: (dayId) =>
                       void save(() => programs.uncompleteDay(active.program.id, dayId)),
                   }}

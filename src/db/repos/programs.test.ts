@@ -494,13 +494,14 @@ describe('programs rotation (LG-021)', () => {
     expect(await state(draft.id)).toEqual({ done: [d1.id], index: 0 })
   })
 
-  it('saveTree removing the only undone day resets the pass', async () => {
+  it('saveTree removing the only undone day resets the pass and counts one cycle', async () => {
     const draft = await saveProgram(['1', '2', '3'])
     const [d1, d2] = draft.days
     await programs.completeDay(draft.id, d1.id)
     await programs.completeDay(draft.id, d2.id)
     await programs.saveTree({ ...draft, isNew: false, days: [d1, d2] })
     expect(await state(draft.id)).toEqual({ done: [], index: 0 })
+    expect((await programs.get(draft.id))!.currentCycleIndex).toBe(1)
   })
 
   it('saveTree with unchanged days, name and notes writes nothing extra', async () => {
@@ -571,6 +572,41 @@ describe('programs rotation (LG-021)', () => {
     ])
     expect(await state(draft.id)).toEqual({ done: [d1.id], index: 1 })
     expect(await db.syncState.toArray()).toHaveLength(1)
+  })
+
+  const cycle = async (id: string) => (await programs.get(id))!.currentCycleIndex
+
+  it('PROG-6: completing the last undone day counts one cycle; re-ticks and unticks never do', async () => {
+    const draft = await saveProgram(['1', '2', '3'])
+    const [d1, d2, d3] = draft.days.map((d) => d.id)
+    await programs.completeDay(draft.id, d1)
+    await programs.completeDay(draft.id, d1)
+    await programs.completeDay(draft.id, d2)
+    await programs.uncompleteDay(draft.id, d2)
+    await programs.completeDay(draft.id, d2)
+    expect(await cycle(draft.id)).toBe(0)
+
+    await programs.completeDay(draft.id, d3)
+    expect(await cycle(draft.id)).toBe(1)
+
+    await programs.uncompleteDay(draft.id, d3)
+    await programs.completeDay(draft.id, d1)
+    await programs.uncompleteDay(draft.id, d1)
+    expect(await cycle(draft.id)).toBe(1)
+  })
+
+  it('completeDay reports targetReached only on the tick that brings the count to the target', async () => {
+    const draft = await saveProgram(['1', '2'])
+    await programs.saveTree({ ...draft, isNew: false, targetCycleCount: 2 })
+    const [d1, d2] = draft.days.map((d) => d.id)
+    const ticks: boolean[] = []
+    for (const dayId of [d1, d2, d1, d1, d2, d1, d2]) {
+      ticks.push((await programs.completeDay(draft.id, dayId)).targetReached)
+    }
+    // Pass 1 ends at tick 2 (count 1), pass 2 at tick 5 (count 2 = target),
+    // pass 3 at tick 7 (count 3, past the target). Tick 4 is a no-op re-tick.
+    expect(ticks).toEqual([false, false, false, false, true, false, false])
+    expect(await cycle(draft.id)).toBe(3)
   })
 
   it('a program whose only day is rest: ticking it ends the pass and resets (UX note)', async () => {

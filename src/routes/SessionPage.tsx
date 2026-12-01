@@ -12,7 +12,7 @@ import { WorkoutNoteSheet } from '@/components/session/WorkoutNoteSheet'
 import { WorkoutTopBar } from '@/components/session/WorkoutTopBar'
 import { ConfirmSheet } from '@/components/ui/confirm-sheet'
 import { getLastTab } from '@/lib/lastTab'
-import { workoutPath } from '@/lib/paths'
+import { programCompletePath, workoutPath } from '@/lib/paths'
 import { useGoBack } from '@/lib/useGoBack'
 import { useSettings } from '@/settings/SettingsProvider'
 import { useRestTimerStore } from '@/stores/restTimerStore'
@@ -47,6 +47,10 @@ export function SessionPage() {
   // Where to land once the store clears: set before finishing or discarding so
   // the redirect below does not win with its default.
   const leaveTo = useRef<{ to: string; state?: unknown } | null>(null)
+  // True from the Finish tap until the store has answered: the cleared store
+  // must not redirect before we know whether the target was reached.
+  const finishing = useRef(false)
+  const [, settleFinish] = useState(0)
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [restOpen, setRestOpen] = useState(false)
@@ -91,6 +95,7 @@ export function SessionPage() {
 
   if (!ready) return null
   if (!workout) {
+    if (finishing.current) return null
     const leave = leaveTo.current
     return <Navigate to={leave?.to ?? '/workout'} state={leave?.state} replace />
   }
@@ -103,10 +108,22 @@ export function SessionPage() {
   const finish = async () => {
     // Finish lands on the workout's summary; replace keeps Back from returning to /session.
     leaveTo.current = { to: workoutPath(workout.id), state: { fromFinish: true } }
+    const programId = workout.programId
+    finishing.current = true
     try {
-      await useSessionStore.getState().finish()
+      const result = await useSessionStore.getState().finish()
+      // Crossing the target opens the completion page; its Close lands on the summary as Finish opens it.
+      if (result?.targetReached && programId) {
+        leaveTo.current = {
+          to: programCompletePath(programId),
+          state: { returnTo: workoutPath(workout.id), returnState: { fromFinish: true } },
+        }
+      }
     } catch {
       leaveTo.current = null
+    } finally {
+      finishing.current = false
+      settleFinish((n) => n + 1)
     }
   }
   const requestFinish = () => {

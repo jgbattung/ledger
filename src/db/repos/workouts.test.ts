@@ -26,6 +26,8 @@ describe('workouts.startFromProgramDay', () => {
 
   it('creates the workout, exercises in order and blank working sets', async () => {
     const { programId, pushId, draft } = await seedProgram()
+    // Complete one full pass so the program is in its second cycle (index 1).
+    for (const day of draft.days) await programs.completeDay(programId, day.id)
     const id = await workouts.startFromProgramDay(programId, pushId)
 
     const session = await workouts.loadSession(id)
@@ -34,7 +36,7 @@ describe('workouts.startFromProgramDay', () => {
       programDayId: pushId,
       name: 'Push',
       programName: 'PPL',
-      cycleIndexAtTime: 0,
+      cycleIndexAtTime: 1,
       status: 'in_progress',
     })
     expect(session?.exercises.map((e) => e.exercise.exerciseRef.exerciseId)).toEqual(['bench', 'fly'])
@@ -429,6 +431,73 @@ describe('workouts finish, discard, previous', () => {
     expect(await reps(2_500)).toEqual([8, 8, 8])
     expect(await reps(2_000)).toEqual([5, 5, 5])
     expect(await reps(1_000)).toEqual([])
+  })
+})
+
+describe('workouts.cycleRunStats (LG-024)', () => {
+  beforeEach(async () => {
+    await resetDb()
+  })
+
+  /** Checks the first live working set of the first exercise at `weight` x `reps`. */
+  async function checkFirstSet(id: string, weight: number, reps: number, partialReps?: number) {
+    const session = (await workouts.loadSession(id))!
+    const first = session.exercises[0].sets[0]
+    await sets.patch(first.id, { weight, reps, partialReps })
+    await sets.setCompleted(first.id, true)
+    return session
+  }
+
+  it("counts only the program's finished, live workouts in the cycle range, with working completed sets", async () => {
+    const a = await seedProgram()
+    const b = await seedProgram()
+
+    // Cycle 0 of A, counted: one 60 x 8 working set (+3 partials, which add no volume),
+    // a second set checked then deleted, an unchecked set, and a checked heavy warm-up.
+    const counted = await workouts.startFromProgramDay(a.programId, a.pushId)
+    const session = await checkFirstSet(counted, 60, 8, 3)
+    const second = session.exercises[0].sets[1]
+    await sets.patch(second.id, { weight: 100, reps: 10 })
+    await sets.setCompleted(second.id, true)
+    await sets.softDelete(second.id)
+    const warmup = session.exercises[0].warmups[0]
+    await sets.patch(warmup.id, { weight: 200, reps: 5 })
+    await sets.setCompleted(warmup.id, true)
+    await workouts.finish(counted)
+
+    // Cycle 0 of A, deleted: not counted.
+    const deleted = await workouts.startFromProgramDay(a.programId, a.pullId)
+    await checkFirstSet(deleted, 50, 5)
+    await workouts.finish(deleted)
+    await workouts.softDelete(deleted)
+
+    // Cycle 0 of another program: not counted.
+    const other = await workouts.startFromProgramDay(b.programId, b.pushId)
+    await checkFirstSet(other, 40, 5)
+    await workouts.finish(other)
+
+    // Ticking Rest ends A's pass; the next workout is in cycle 1: outside [0, 1).
+    await programs.completeDay(a.programId, a.draft.days[2].id)
+    const later = await workouts.startFromProgramDay(a.programId, a.pushId)
+    await checkFirstSet(later, 80, 3)
+    await workouts.finish(later)
+
+    const finished = (await workouts.get(counted))!
+    expect(await workouts.cycleRunStats(a.programId, 0, 1)).toEqual({
+      workouts: 1,
+      workingSets: 1,
+      volumeKg: 480,
+      firstStartedAt: finished.startedAt,
+      lastFinishedAt: finished.finishedAt,
+    })
+
+    // An in-progress workout in range is not counted either.
+    await workouts.startFromProgramDay(a.programId, a.pullId)
+    expect(await workouts.cycleRunStats(a.programId, 1, 2)).toMatchObject({
+      workouts: 1,
+      workingSets: 1,
+      volumeKg: 240,
+    })
   })
 })
 

@@ -52,9 +52,6 @@ export type ExerciseMeta = BaseRecord & {
   }
 }
 
-/** Per-cycle overrides for a program; owning stories (later) tighten this. */
-export type CycleConfig = Record<string, unknown>
-
 export type Program = BaseRecord & {
   name: string
   notes?: string
@@ -63,8 +60,10 @@ export type Program = BaseRecord & {
   currentDayIndex: number
   /** ids of days done in the current pass (LG-021). Absent = none. */
   completedDayIds?: string[]
-  cycles?: CycleConfig[]
+  /** Completed rotations (full passes). Advances only in the programs repo (LG-024). */
   currentCycleIndex: number
+  /** Planned number of cycles/weeks; absent = no target (LG-024). */
+  targetCycleCount?: number
 }
 
 export type ProgramDay = BaseRecord & {

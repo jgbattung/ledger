@@ -6,6 +6,7 @@ import type { ProgramTree } from '@/db/repos/programs'
 import {
   NEW_PROGRAM_NAME,
   countWorkouts,
+  cycleProgress,
   emptyDraft,
   exerciseName,
   firstIncompleteExercise,
@@ -282,5 +283,41 @@ describe('pass helpers (LG-021)', () => {
 
   it('dayAfter on a one-day program returns the same day', () => {
     expect(dayAfter(['a'], [], 0)).toBe(0)
+  })
+})
+
+describe('cycleProgress (LG-024)', () => {
+  it('names exactly 7 days weeks and any other length cycles, and labels the cycle you are in', () => {
+    expect(cycleProgress({ currentCycleIndex: 0 }, 7)).toMatchObject({
+      label: 'Week 1',
+      settingsLabel: 'Number of weeks',
+      isComplete: false,
+    })
+    for (const days of [1, 6, 8, 14]) {
+      expect(cycleProgress({ currentCycleIndex: 14 }, days)).toMatchObject({
+        label: 'Cycle 15',
+        settingsLabel: 'Number of cycles',
+      })
+    }
+  })
+
+  it('with a target reads "N of T" until the count reaches it, then the done label', () => {
+    expect(cycleProgress({ currentCycleIndex: 14, targetCycleCount: 16 }, 6)).toMatchObject({
+      label: 'Cycle 15 of 16',
+      isComplete: false,
+    })
+    expect(cycleProgress({ currentCycleIndex: 15, targetCycleCount: 16 }, 6)).toMatchObject({
+      label: 'Cycle 16 of 16',
+      isComplete: false,
+    })
+    expect(cycleProgress({ currentCycleIndex: 16, targetCycleCount: 16 }, 6)).toMatchObject({
+      label: '16 of 16 cycles done',
+      isComplete: true,
+    })
+    // Lowering the target below the count completes it immediately (derived).
+    expect(cycleProgress({ currentCycleIndex: 9, targetCycleCount: 8 }, 7)).toMatchObject({
+      label: '8 of 8 weeks done',
+      isComplete: true,
+    })
   })
 })

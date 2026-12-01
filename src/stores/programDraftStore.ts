@@ -27,6 +27,8 @@ type ProgramDraftState = {
   load: (id: string) => Promise<boolean>
   setName: (name: string) => void
   setNotes: (notes: string) => void
+  /** 0 or undefined means no target (stored as absent). */
+  setTargetCycleCount: (value: number | undefined) => void
   addDay: () => void
   renameDay: (dayId: string, name: string) => void
   setDayNotes: (dayId: string, notes: string) => void
@@ -113,6 +115,9 @@ export const useProgramDraftStore = create<ProgramDraftState>((set, get) => ({
   // Empty notes are stored as absent so clearing a field never reads as dirty.
   setNotes: (notes) =>
     set(({ draft }) => ({ draft: draft && { ...draft, notes: notes || undefined } })),
+
+  setTargetCycleCount: (value) =>
+    set(({ draft }) => ({ draft: draft && { ...draft, targetCycleCount: value || undefined } })),
 
   addDay: () =>
     set(({ draft }) => {

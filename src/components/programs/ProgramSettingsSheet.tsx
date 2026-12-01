@@ -12,10 +12,11 @@ import {
 } from 'lucide-react'
 import { DayOrderSheet } from '@/components/programs/DayOrderSheet'
 import { ConfirmSheet } from '@/components/ui/confirm-sheet'
-import { SheetRow } from '@/components/ui/sheet-row'
+import { SheetRow, SheetStepperRow } from '@/components/ui/sheet-row'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { TextFieldSheet } from '@/components/ui/text-field-sheet'
 import { programs } from '@/db/repos'
+import { cycleProgress } from '@/programs/model'
 import type { ProgramDraft } from '@/programs/model'
 import { selectIsDirty, useProgramDraftStore } from '@/stores/programDraftStore'
 
@@ -51,7 +52,7 @@ export function ProgramSettingsSheet({
   const dirty = useProgramDraftStore(selectIsDirty)
   const store = useProgramDraftStore.getState
   const saved = !draft.isNew
-  const cyclesLabel = draft.days.length === 7 ? 'Number of weeks' : 'Number of cycles'
+  const { settingsLabel, nouns } = cycleProgress({ currentCycleIndex: 0 }, draft.days.length)
 
   const openPanel = (next: Panel) => {
     onOpenChange(false)
@@ -142,7 +143,18 @@ export function ProgramSettingsSheet({
             value={draft.notes ?? ''}
             onClick={() => openPanel('notes')}
           />
-          <SheetRow icon={Repeat} label={cyclesLabel} soon />
+          <SheetStepperRow
+            icon={Repeat}
+            label={settingsLabel}
+            value={draft.targetCycleCount ?? 0}
+            min={0}
+            max={52}
+            step={1}
+            formatValue={(value) => (value === 0 ? 'Off' : String(value))}
+            decrementLabel={`Decrease number of ${nouns}`}
+            incrementLabel={`Increase number of ${nouns}`}
+            onValueChange={(value) => store().setTargetCycleCount(value || undefined)}
+          />
           <SheetRow
             icon={ArrowUpDown}
             label="Day order"

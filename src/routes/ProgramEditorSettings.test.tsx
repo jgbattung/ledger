@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { resetDb } from '@/db/test-utils'
 import { programs, workouts } from '@/db/repos'
+import { programTreeToDraft } from '@/programs/model'
 import { selectIsDirty, useProgramDraftStore } from '@/stores/programDraftStore'
 import { ProgramEditorPage } from './ProgramEditorPage'
 import { ExercisePickerPage } from './ExercisePickerPage'
@@ -23,7 +24,7 @@ describe('ProgramEditorPage - settings drawer', () => {
     useProgramDraftStore.getState().reset()
   })
 
-  it('renders the rows in order; the Soon rows are disabled and a one-day Day order is too', async () => {
+  it('renders the rows in order; the Soon row is disabled and a one-day Day order is too', async () => {
     const user = userEvent.setup()
     const id = await seedProgram('PPL', ONE_DAY, { activate: true })
     renderEditor(`/programs/${id}`)
@@ -35,17 +36,45 @@ describe('ProgramEditorPage - settings drawer', () => {
     expect(labels).toEqual([
       'NamePPL',
       'Notes',
-      'Number of cycles',
       'Day order1 day',
       'Duplicate program',
       'Deactivate program',
       'Archive program',
       'Delete program',
     ])
-    for (const name of ['Number of cycles', 'Duplicate program']) {
-      expect(within(sheet).getByRole('button', { name: `${name} Soon` })).toBeDisabled()
-    }
+    expect(within(sheet).getByRole('button', { name: 'Duplicate program Soon' })).toBeDisabled()
     expect(within(sheet).getByRole('button', { name: /^Day order/ })).toBeDisabled()
+  })
+
+  it('the cycles stepper sets a target that persists on Save', async () => {
+    const user = userEvent.setup()
+    const id = await seedProgram('PPL', ONE_DAY)
+    const router = renderEditor(`/programs/${id}`)
+    const sheet = await openSettings(user)
+    expect(within(sheet).getByText('Off')).toBeInTheDocument()
+    const increase = within(sheet).getByRole('button', { name: 'Increase number of cycles' })
+    await user.click(increase)
+    await user.click(increase)
+    expect(within(sheet).getByText('2')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/workout'))
+    expect((await programs.get(id))?.targetCycleCount).toBe(2)
+  })
+
+  it('stepping the target down to Off removes it on Save', async () => {
+    const user = userEvent.setup()
+    const id = await seedProgram('PPL', ONE_DAY)
+    const tree = (await programs.loadTree(id))!
+    await programs.saveTree({ ...programTreeToDraft(tree), targetCycleCount: 1 })
+    const router = renderEditor(`/programs/${id}`)
+    const sheet = await openSettings(user)
+    await user.click(within(sheet).getByRole('button', { name: 'Decrease number of cycles' }))
+    expect(within(sheet).getByText('Off')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/workout'))
+    expect(await programs.get(id)).not.toHaveProperty('targetCycleCount')
   })
 
   it('reads "Number of weeks" for a 7-day draft', async () => {

@@ -164,7 +164,7 @@ describe('SessionAddPickerPage', () => {
 
       await user.click(within(sheet).getByRole('button', { name: /^After Barbell Bench Press/ }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(screen.getByRole('button', { name: /^Adds*After Barbell Bench Press/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Add\s*After Barbell Bench Press/ })).toBeInTheDocument()
       // Nothing is written until Add.
       expect(store().exercises).toHaveLength(2)
     })
@@ -190,7 +190,7 @@ describe('SessionAddPickerPage', () => {
       await selectOne(user)
       await user.click(screen.getByRole('button', { name: /^Add\s*At the end/ }))
       await user.click(await screen.findByRole('button', { name: 'At the start' }))
-      expect(screen.getByRole('button', { name: /^Adds*At the start/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Add\s*At the start/ })).toBeInTheDocument()
     })
   })
 })

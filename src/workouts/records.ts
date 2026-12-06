@@ -37,9 +37,8 @@ export function computeRecords(history: ExerciseHistoryEntry[]): ExerciseRecords
     }
   }
   if (sources.length === 0) return null
-  sources.sort(
-    (a, b) => a.workout.startedAt - b.workout.startedAt || a.set.orderIndex - b.set.orderIndex,
-  )
+  // Stable: sets keep the repository's order (exercise occurrence, then set index).
+  sources.sort((a, b) => a.workout.startedAt - b.workout.startedAt)
 
   // Strictly-greater replace on the key, then more reps: the earliest set keeps a full tie.
   const best = (score: (source: RecordSource) => number): RecordSource => {
@@ -96,7 +95,7 @@ export function topSetProgression(history: ExerciseHistoryEntry[]): SessionTopSe
   for (const { workout, sets } of [...firstByWorkout.values()].sort(
     (a, b) => a.workout.startedAt - b.workout.startedAt,
   )) {
-    const set = sets.filter(isCounted).sort((a, b) => a.orderIndex - b.orderIndex)[0]
+    const set = sets.find(isCounted)
     if (!set) continue
     const value = e1rm(set)
     sessions.push({

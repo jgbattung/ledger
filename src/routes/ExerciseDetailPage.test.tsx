@@ -8,10 +8,15 @@ import { useCustomExerciseStore } from '@/stores/customExerciseStore'
 import { resetAndHydrateCustomExercises } from '@/test/customExercises'
 import { getExerciseById } from '@/exercises/catalog'
 import { ExerciseDetailPage } from '@/routes/ExerciseDetailPage'
+import { LevelsPage } from '@/routes/LevelsPage'
+import { SettingsProvider } from '@/settings/SettingsProvider'
+import { sets, workouts } from '@/db/repos'
+import { exercise, seedProgram as seedWorkoutProgram } from '@/workouts/test-fixtures'
 
 function renderPage(path: string) {
   const router = createMemoryRouter(
     [
+      { path: '/levels', element: <LevelsPage /> },
       { path: '/more/library', element: <p>Library page</p> },
       { path: '/exercises/new', element: <p>New exercise form</p> },
       { path: '/exercises/custom/:id/edit', element: <p>Edit exercise form</p> },
@@ -19,7 +24,7 @@ function renderPage(path: string) {
     ],
     { initialEntries: [path] },
   )
-  render(<RouterProvider router={router} />)
+  render(<RouterProvider router={router} />, { wrapper: SettingsProvider })
   return router
 }
 
@@ -119,6 +124,20 @@ describe('ExerciseDetailPage', () => {
   it('opens at the History tab from ?tab=history', async () => {
     renderPage('/exercises/db/barbell-deadlift?tab=history')
     expect(await screen.findByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('opens the trained exercise on its Progress tab from Levels', async () => {
+    const { programId, pushId } = await seedWorkoutProgram([exercise('barbell-bench-press')])
+    const id = await workouts.startFromProgramDay(programId, pushId)
+    const first = (await workouts.loadSession(id))!.exercises[0].sets[0]
+    await sets.patch(first.id, { weight: 100, reps: 6 })
+    await sets.setCompleted(first.id, true)
+    await workouts.finish(id)
+
+    renderPage('/levels')
+    await userEvent.click(await screen.findByRole('link', { name: /Barbell Bench Press/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Barbell Bench Press' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Progress' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('opens the actions drawer from the sliders button', async () => {

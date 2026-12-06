@@ -100,7 +100,7 @@ describe('ExerciseDetailPage', () => {
     expect(screen.getByRole('tab', { name: 'Info' })).toHaveAttribute('aria-selected', 'true')
     expect(router.state.location.search).toBe('')
     await user.keyboard('{End}')
-    expect(screen.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Progress' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('only the selected tab points aria-controls at a rendered panel', async () => {

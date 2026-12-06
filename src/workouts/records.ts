@@ -1,6 +1,7 @@
 import type { ExerciseHistoryEntry } from '@/db/repos'
 import type { Set as SetRecord, Unit, Workout } from '@/db/types'
 import { e1rm } from '@/workouts/e1rm'
+import { format, isSameYear } from 'date-fns'
 import { formatWeight, unitLabel } from '@/workouts/units'
 
 /**
@@ -133,4 +134,10 @@ export function progressStatus(sessions: SessionTopSet[]): ProgressStatus {
 export function formatRecordWeight(kg: number, unit: Unit): { value: string; unit?: string } {
   if (kg === 0) return { value: 'BW' }
   return { value: formatWeight(kg, unit), unit: unitLabel(unit) }
+}
+
+/** "28 Nov", with the year for a previous calendar year. */
+export function formatRecordDate(timestamp: number): string {
+  const date = new Date(timestamp)
+  return format(date, isSameYear(date, new Date()) ? 'd MMM' : 'd MMM yyyy')
 }

@@ -126,7 +126,7 @@ function TopSetChart({ sessions, unit }: { sessions: SessionTopSet[]; unit: Unit
               tick={axisTick}
               tickLine={false}
               axisLine={false}
-              domain={bodyweightOnly ? [0, 1] : ([lo, hi]: [number, number]) => pad(lo, hi, 1)}
+              domain={bodyweightOnly ? [0, 1] : ([lo, hi]: readonly [number, number]) => pad(lo, hi, 1)}
               ticks={bodyweightOnly ? [0] : undefined}
               tickFormatter={(value: number) => (bodyweightOnly && value === 0 ? 'BW' : String(Math.round(value * 10) / 10))}
             />
@@ -138,7 +138,7 @@ function TopSetChart({ sessions, unit }: { sessions: SessionTopSet[]; unit: Unit
               tickLine={false}
               axisLine={false}
               allowDecimals={false}
-              domain={([lo, hi]: [number, number]) => pad(lo, hi, 1)}
+              domain={([lo, hi]: readonly [number, number]) => pad(lo, hi, 1)}
             />
             <Tooltip content={<ChartTip unit={unit} />} cursor={{ stroke: 'var(--border)' }} />
             <Line

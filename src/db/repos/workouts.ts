@@ -35,7 +35,46 @@ export type CycleRunStats = {
 
 export type ExerciseHistoryEntry = { workout: Workout; sets: SetRecord[] }
 
+export type ExerciseHistoryByExercise = { exerciseRef: ExerciseRef; history: ExerciseHistoryEntry[] }
+
 const byOrder = <T extends { orderIndex: number }>(a: T, b: T) => a.orderIndex - b.orderIndex
+
+const sameExercise = (a: ExerciseRef, b: ExerciseRef) =>
+  a.source === b.source && a.exerciseId === b.exerciseId
+
+/**
+ * The one definition of a counted set: checked working sets (warm-ups never)
+ * that are not soft-deleted, on non-deleted exercises of finished,
+ * non-deleted workouts. Workouts come newest first; per workout, an
+ * exercise that appears twice has its sets concatenated in exercise order.
+ * Workouts where no matching exercise logged anything are skipped.
+ */
+async function loadCounted(
+  match: (ref: ExerciseRef) => boolean,
+): Promise<{ workout: Workout; byExercise: Map<string, { exerciseRef: ExerciseRef; sets: SetRecord[] }> }[]> {
+  const finished = (await db.workouts.where('status').equals('finished').toArray())
+    .filter((row) => row.deletedAt == null)
+    .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
+  const loaded = []
+  for (const workout of finished) {
+    const exercises = (await db.workoutExercises.where('workoutId').equals(workout.id).toArray())
+      .filter((row) => row.deletedAt == null && match(row.exerciseRef))
+      .sort(byOrder)
+    const byExercise = new Map<string, { exerciseRef: ExerciseRef; sets: SetRecord[] }>()
+    for (const exercise of exercises) {
+      const rows = (await db.sets.where('workoutExerciseId').equals(exercise.id).toArray())
+        .filter((set) => set.deletedAt == null && set.completedAt != null && set.type === 'working')
+        .sort(byOrder)
+      if (rows.length === 0) continue
+      const key = `${exercise.exerciseRef.source}:${exercise.exerciseRef.exerciseId}`
+      const group = byExercise.get(key) ?? { exerciseRef: exercise.exerciseRef, sets: [] }
+      group.sets.push(...rows)
+      byExercise.set(key, group)
+    }
+    if (byExercise.size > 0) loaded.push({ workout, byExercise })
+  }
+  return loaded
+}
 
 export const workouts = {
   ...baseRepo,
@@ -264,31 +303,29 @@ export const workouts = {
    * order. Workouts where it logged nothing are skipped.
    */
   async historyForExercise(exerciseRef: ExerciseRef): Promise<ExerciseHistoryEntry[]> {
-    const finished = (await db.workouts.where('status').equals('finished').toArray())
-      .filter((row) => row.deletedAt == null)
-      .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
     const history: ExerciseHistoryEntry[] = []
-    for (const workout of finished) {
-      const matches = (await db.workoutExercises.where('workoutId').equals(workout.id).toArray())
-        .filter(
-          (row) =>
-            row.deletedAt == null &&
-            row.exerciseRef.source === exerciseRef.source &&
-            row.exerciseRef.exerciseId === exerciseRef.exerciseId,
-        )
-        .sort(byOrder)
-      const logged: SetRecord[] = []
-      for (const match of matches) {
-        const rows = (await db.sets.where('workoutExerciseId').equals(match.id).toArray())
-          .filter(
-            (set) => set.deletedAt == null && set.completedAt != null && set.type === 'working',
-          )
-          .sort(byOrder)
-        logged.push(...rows)
-      }
-      if (logged.length > 0) history.push({ workout, sets: logged })
+    for (const { workout, byExercise } of await loadCounted((ref) => sameExercise(ref, exerciseRef))) {
+      for (const { sets } of byExercise.values()) history.push({ workout, sets })
     }
     return history
+  },
+
+  /**
+   * Counted sets of every exercise, grouped per exercise, for the Levels
+   * records list. Same definition of a counted set as `historyForExercise`.
+   * Each group's entries are newest first; groups are ordered by the most
+   * recently finished workout that trained them.
+   */
+  async historyByExercise(): Promise<ExerciseHistoryByExercise[]> {
+    const groups = new Map<string, ExerciseHistoryByExercise>()
+    for (const { workout, byExercise } of await loadCounted(() => true)) {
+      for (const [key, { exerciseRef, sets }] of byExercise) {
+        const group = groups.get(key) ?? { exerciseRef, history: [] }
+        group.history.push({ workout, sets })
+        groups.set(key, group)
+      }
+    }
+    return [...groups.values()]
   },
 
   /**

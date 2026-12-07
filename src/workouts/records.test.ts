@@ -88,6 +88,17 @@ it('keeps the first counted set when a repeated exercise restarts its set number
   expect(topSetProgression([session(1, first, repeated)]).map(row => row.set)).toEqual([first])
 })
 
+it('keeps the first best and reports stalling when different top sets give equal estimates', () => {
+  const history = [
+    session(1, set(82.5, 6)), session(2, set(82.5, 6)),
+    session(3, set(82.5, 6)), session(4, set(90, 3)),
+  ]
+  const sessions = topSetProgression(history)
+  expect(sessions.map(row => row.e1rm)).toEqual([99, 99, 99, 99])
+  expect(sessions[3]).toMatchObject({ change: 0, newBest: false })
+  expect(progressStatus(sessions)).toEqual({ kind: 'stalling', best: sessions[0] })
+})
+
 it('rates the last three against the prior best only after four rated sessions', () => {
   const bench = [
     [100, 6, 1], [102.5, 6, 1], [105, 5, 1], [105, 6, 0],

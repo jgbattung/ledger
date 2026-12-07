@@ -10,7 +10,7 @@ import { getExerciseById } from '@/exercises/catalog'
 import { ExerciseDetailPage } from '@/routes/ExerciseDetailPage'
 import { LevelsPage } from '@/routes/LevelsPage'
 import { SettingsProvider } from '@/settings/SettingsProvider'
-import { sets, workouts } from '@/db/repos'
+import { sets, settings, workouts } from '@/db/repos'
 import { exercise, seedProgram as seedWorkoutProgram } from '@/workouts/test-fixtures'
 
 function renderPage(path: string) {
@@ -138,6 +138,28 @@ describe('ExerciseDetailPage', () => {
     await userEvent.click(await screen.findByRole('link', { name: /Barbell Bench Press/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Barbell Bench Press' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Progress' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('shows and announces session estimates and changes in pounds', async () => {
+    await settings.getOrInit()
+    await settings.update({ unit: 'lb' })
+    const { programId, pushId } = await seedWorkoutProgram([exercise('barbell-bench-press')])
+    for (const [day, weight] of [[1, 100], [2, 110]]) {
+      const id = await workouts.startFromProgramDay(programId, pushId)
+      await workouts.update(id, { startedAt: new Date(2026, 11, day, 12).getTime() })
+      const first = (await workouts.loadSession(id))!.exercises[0].sets[0]
+      await sets.patch(first.id, { weight, reps: 5, rir: 1 })
+      await sets.setCompleted(first.id, true)
+      await workouts.finish(id)
+    }
+
+    renderPage('/exercises/db/barbell-bench-press?tab=progress')
+    const row = await screen.findByRole('link', {
+      name: /Open workout, .+, Wed 2 Dec, 242\.5 lb × 5, RIR 1, e1RM 291\.0 lb, up 26\.5 lb, new best$/,
+    })
+    expect(within(row).getByText('291.0')).toBeVisible()
+    expect(within(row).getByText('+26.5')).toBeVisible()
+    expect(screen.getByRole('heading', { name: /Sessions.*e1RM in lb/ })).toBeVisible()
   })
 
   it('opens the actions drawer from the sliders button', async () => {

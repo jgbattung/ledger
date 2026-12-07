@@ -182,13 +182,31 @@ function ChangeText({ change, unit }: { change: number | null; unit: Unit }) {
   )
 }
 
+/** Spoken form of a session row: the visible measurements, which the link's label would otherwise replace. */
+function sessionLabel({ workout, set, e1rm, change, newBest }: SessionTopSet, unit: Unit): string {
+  const parts = [
+    `Open workout, ${workout.name}, ${format(workout.startedAt, 'EEE d MMM')}`,
+    setText(set, unit),
+    rirText(set),
+    e1rm === null ? 'no e1RM' : `e1RM ${e1rmText(e1rm, unit)} ${unitLabel(unit)}`,
+  ]
+  if (change !== null) {
+    const rounded = displayChange(change, unit)
+    parts.push(
+      rounded === 0 ? 'no change' : `${rounded > 0 ? 'up' : 'down'} ${Math.abs(rounded).toFixed(1)} ${unitLabel(unit)}`,
+    )
+  }
+  if (newBest) parts.push('new best')
+  return parts.join(', ')
+}
+
 function SessionRow({ session, unit }: { session: SessionTopSet; unit: Unit }) {
   const { workout, set } = session
   return (
     <li className="border-b border-border first:border-t">
       <Link
         to={workoutPath(workout.id)}
-        aria-label={`Open workout, ${workout.name}, ${format(workout.startedAt, 'EEE d MMM')}`}
+        aria-label={sessionLabel(session, unit)}
         className={`grid min-h-14 grid-cols-[56px_minmax(0,1fr)_auto_16px] items-center gap-2.5 px-4 py-2 tabular-nums ${rowLink}`}
       >
         <span className="text-[13px] text-muted-foreground">{format(workout.startedAt, 'd MMM')}</span>
@@ -199,7 +217,6 @@ function SessionRow({ session, unit }: { session: SessionTopSet; unit: Unit }) {
         <span className="text-right">
           <span className="block text-base font-semibold">
             {session.e1rm === null ? '—' : e1rmText(session.e1rm, unit)}
-            {session.e1rm === null ? <span className="sr-only">no e1RM</span> : null}
           </span>
           <span className="flex items-center justify-end gap-1.5">
             {session.newBest ? <span className="text-[13px] font-medium">new best</span> : null}
@@ -334,7 +351,7 @@ export function ExerciseProgress({ exerciseRef }: { exerciseRef: ExerciseRef }) 
         </section>
       ) : null}
       <section>
-        <SectionHeading title="Sessions" sub="newest first" />
+        <SectionHeading title="Sessions" sub={`newest first · e1RM in ${unitLabel(unit)}`} />
         <ul>
           {[...sessions].reverse().map((session) => (
             <SessionRow key={session.workout.id} session={session} unit={unit} />

@@ -5,6 +5,7 @@ import { BackLink } from '@/components/BackLink'
 import { DeletedPill } from '@/components/library/DeletedPill'
 import { ExerciseActionsSheet } from '@/components/library/ExerciseActionsSheet'
 import { ExerciseHistory } from '@/components/library/ExerciseHistory'
+import { ExerciseProgress } from '@/components/library/ExerciseProgress'
 import { ExerciseFacts } from '@/components/library/ExerciseFacts'
 import { ExerciseMedia } from '@/components/library/ExerciseMedia'
 import { ConfirmSheet } from '@/components/ui/confirm-sheet'
@@ -14,10 +15,11 @@ import { useGoBack } from '@/lib/useGoBack'
 import { cn } from '@/lib/utils'
 import { useCustomExerciseStore } from '@/stores/customExerciseStore'
 
-type Tab = 'info' | 'history'
+type Tab = 'info' | 'history' | 'progress'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'info', label: 'Info' },
   { id: 'history', label: 'History' },
+  { id: 'progress', label: 'Progress' },
 ]
 const tabId = (tab: Tab) => `exercise-tab-${tab}`
 const panelId = (tab: Tab) => `exercise-panel-${tab}`
@@ -59,7 +61,7 @@ function deleteDescription(programNames: string[]): string {
   return `${base} It stays in ${count} ${count === 1 ? 'program' : 'programs'} (${programNames.join(', ')}) until you remove it there.`
 }
 
-/** One page for any exercise, bundled or custom: Info and History tabs plus the actions drawer. */
+/** One page for any exercise, bundled or custom: Info, History and Progress tabs plus the actions drawer. */
 export function ExerciseDetailPage() {
   const { source, exerciseId } = useParams()
   const goBack = useGoBack('/more/library')
@@ -68,7 +70,8 @@ export function ExerciseDetailPage() {
   const [actionsOpen, setActionsOpen] = useState(false)
   const [deleteNames, setDeleteNames] = useState<string[] | null>(null)
   const navigate = useNavigate()
-  const tab: Tab = searchParams.get('tab') === 'history' ? 'history' : 'info'
+  const tabParam = searchParams.get('tab')
+  const tab: Tab = tabParam === 'history' || tabParam === 'progress' ? tabParam : 'info'
 
   useEffect(() => {
     let cancelled = false
@@ -172,7 +175,7 @@ export function ExerciseDetailPage() {
             role="tablist"
             aria-label="Exercise"
             onKeyDown={onKeyDown}
-            className="grid shrink-0 grid-cols-2 border-b border-border"
+            className="grid shrink-0 grid-cols-3 border-b border-border"
           >
             {TABS.map(({ id, label }) => {
               const selected = id === tab
@@ -206,7 +209,13 @@ export function ExerciseDetailPage() {
             aria-labelledby={tabId(tab)}
             className="min-h-0 flex-1 overflow-y-auto"
           >
-            {tab === 'info' ? <InfoPanel detail={detail} /> : <ExerciseHistory exerciseRef={detail.ref} />}
+            {tab === 'info' ? (
+              <InfoPanel detail={detail} />
+            ) : tab === 'history' ? (
+              <ExerciseHistory exerciseRef={detail.ref} />
+            ) : (
+              <ExerciseProgress exerciseRef={detail.ref} />
+            )}
           </div>
 
           <ExerciseActionsSheet

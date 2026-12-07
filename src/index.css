@@ -70,6 +70,10 @@
   --heat-1: color-mix(in oklab, var(--primary) 52%, var(--background));
   --heat-2: color-mix(in oklab, var(--primary) 76%, var(--background));
   --heat-3: var(--primary);
+
+  /* Progress chart series (design-system 18): weight and reps. Validated with dataviz validate_palette.js. */
+  --series-weight: #1f6fb2;
+  --series-reps: #c2601a;
 }
 
 .dark {
@@ -116,6 +120,9 @@
   --heat-1: color-mix(in oklab, var(--primary) 52%, var(--background));
   --heat-2: color-mix(in oklab, var(--primary) 76%, var(--background));
   --heat-3: var(--primary);
+
+  --series-weight: #3d8fd6;
+  --series-reps: #d47a30;
 }
 
 @theme inline {
@@ -160,6 +167,8 @@
   --color-heat-1: var(--heat-1);
   --color-heat-2: var(--heat-2);
   --color-heat-3: var(--heat-3);
+  --color-series-weight: var(--series-weight);
+  --color-series-reps: var(--series-reps);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

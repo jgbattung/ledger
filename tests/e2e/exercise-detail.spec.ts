@@ -207,3 +207,32 @@ test('a dirty program editor opens Exercise info with no prompt and keeps its dr
   await expect(page.getByText('3 × 8–12 · RIR 0')).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toHaveCount(0);
 });
+
+test('Progress shows the top-set chart, sessions and rep maxes and opens the selected workout', async ({ page }) => {
+  test.setTimeout(120_000);
+  const names = ['Bench A', 'Bench B', 'Bench C', 'Bench D'];
+  await seedActiveProgram(page, {
+    days: names.map(name => ({ name, exercises: ['barbell-bench-press'] })),
+  });
+  for (const weight of [100, 85, 95, 90]) await finishPushWorkout(page, weight, 6);
+
+  await page.goto('/exercises/db/barbell-bench-press');
+  await page.getByRole('tab', { name: 'Progress' }).click();
+  const panel = page.getByRole('tabpanel');
+  await expect(panel.getByText('Stalling', { exact: true })).toBeVisible();
+  const chart = panel.locator('section').filter({ has: page.getByRole('heading', { name: /^Top set/ }) });
+  await expect(chart.getByText('Weight (kg)', { exact: true })).toBeVisible();
+  await expect(chart.getByText('Reps', { exact: true })).toBeVisible();
+  const plot = chart.getByRole('img', { name: /weight and reps/ });
+  await expect(plot.locator('path.recharts-line-curve')).toHaveCount(2);
+  const sessions = panel.getByRole('link', { name: /^Open workout,/ });
+  await expect(sessions).toHaveCount(4);
+  await expect(sessions.first()).toHaveAccessibleName(/^Open workout, Bench D,/);
+  const grid = panel.locator('section').filter({ has: page.getByRole('heading', { name: /^Rep maxes/ }) });
+  await expect(grid.getByRole('listitem')).toHaveCount(12);
+  await expect(grid.getByRole('listitem').nth(5)).toContainText('100 kg × 6');
+  await expect(grid.getByRole('listitem').nth(6)).toContainText('7 reps: no set yet');
+  await panel.getByRole('link', { name: /^Open workout, Bench B,/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Bench B' })).toBeVisible();
+  await expect(page).toHaveURL(/\/workouts\/[^/]+$/);
+});

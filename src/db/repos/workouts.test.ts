@@ -16,6 +16,7 @@ import type { ProgramDraft } from '@/programs/model'
 import { COMPLETE, exercise, seedProgram, setAllUnilateral } from '@/workouts/test-fixtures'
 import { settings } from '@/db/repos/settings'
 import { summarizeWorkout } from '@/workouts/summary'
+import { computeRecords, topSetProgression } from '@/workouts/records'
 
 const ref = (exerciseId: string) => ({ source: 'db' as const, exerciseId })
 
@@ -534,6 +535,21 @@ describe('workouts.saveEdit', () => {
     ...fields,
   })
 
+  it('recomputes the heaviest and session top set on the first read after correcting a weight', async () => {
+    const { id, session } = await finishedPush()
+    const draft = draftOf(session)
+    const first = draft.exercises[0].sets[0]
+    await sets.patch(first.id, { weight: 1000 })
+    const weights = async () => {
+      const history = await workouts.historyForExercise(ref('bench'))
+      return [computeRecords(history)?.heaviest.set.weight, topSetProgression(history)[0].set.weight]
+    }
+    expect(await weights()).toEqual([1000, 1000])
+    first.weight = 100
+    await workouts.saveEdit(id, draft)
+    expect(await weights()).toEqual([100, 100])
+  })
+
   it('persists an edited set, an added set and a removed set', async () => {
     const { id, session } = await finishedPush()
     const draft = draftOf(session)
@@ -763,10 +779,11 @@ describe('workouts.historyForExercise', () => {
     await workouts.softDelete(gone)
     const session = await workouts.loadSession(id)
     await sets.softDelete(session!.exercises[0].sets[0].id)
+    await sets.setCompleted(session!.exercises[0].sets[1].id, false)
 
     const history = await workouts.historyForExercise(ref('bench'))
     expect(history).toHaveLength(1)
-    expect(history[0].sets).toHaveLength(2)
+    expect(history[0].sets.map(set => set.id)).toEqual([session!.exercises[0].sets[2].id])
   })
 
   it('matches on source and exerciseId only', async () => {
@@ -814,6 +831,18 @@ describe('workouts.historyForExercise', () => {
 
   it('returns an empty array for a never-logged exercise', async () => {
     expect(await workouts.historyForExercise(ref('squat'))).toEqual([])
+  })
+
+  it('groups exercise histories in most recently trained order', async () => {
+    const { programId, pushId, pullId } = await seedProgram([exercise('bench')])
+    const oldRow = await finishedWorkout(programId, pullId, 6, 1000)
+    const bench = await finishedWorkout(programId, pushId, 7, 2000)
+    const recentRow = await finishedWorkout(programId, pullId, 8, 3000)
+    const groups = await workouts.historyByExercise()
+    expect(groups.map(group => [group.exerciseRef, group.history.map(entry => entry.workout.id)])).toEqual([
+      [ref('row'), [recentRow, oldRow]],
+      [ref('bench'), [bench]],
+    ])
   })
 })
 

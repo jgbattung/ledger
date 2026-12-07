@@ -166,9 +166,12 @@ function TopSetChart({ sessions, unit }: { sessions: SessionTopSet[]; unit: Unit
   )
 }
 
-function ChangeText({ change }: { change: number | null }) {
+/** The stored kg change in the display unit, rounded to one decimal. */
+const displayChange = (change: number, unit: Unit) => Math.round(toDisplay(change, unit) * 10) / 10
+
+function ChangeText({ change, unit }: { change: number | null; unit: Unit }) {
   if (change === null) return null
-  const rounded = Math.round(change * 10) / 10
+  const rounded = displayChange(change, unit)
   const Icon = rounded > 0 ? ArrowUp : rounded < 0 ? ArrowDown : Equal
   return (
     <span className="inline-flex items-center gap-0.5 text-[13px] text-muted-foreground">
@@ -200,7 +203,7 @@ function SessionRow({ session, unit }: { session: SessionTopSet; unit: Unit }) {
           </span>
           <span className="flex items-center justify-end gap-1.5">
             {session.newBest ? <span className="text-[13px] font-medium">new best</span> : null}
-            <ChangeText change={session.change} />
+            <ChangeText change={session.change} unit={unit} />
           </span>
         </span>
         <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />

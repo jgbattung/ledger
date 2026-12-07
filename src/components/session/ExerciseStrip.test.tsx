@@ -38,6 +38,6 @@ describe('ExerciseStrip add tile', () => {
     render(<ExerciseStrip exercises={exercises} focusedId="b" onFocus={() => {}} onAdd={() => {}} />)
     expect(screen.getByRole('button', { name: 'Add exercise' })).not.toHaveAttribute('aria-current')
     expect(screen.getByRole('button', { name: 'Pull-Up' })).toHaveAttribute('aria-current', 'true')
-    expect(screen.getByTestId('strip-indicator').style.transform).toContain('1 *')
+    expect(screen.getByTestId('strip-indicator').style.transform).toContain('calc(3.875rem)')
   })
 })

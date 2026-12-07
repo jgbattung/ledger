@@ -61,8 +61,12 @@ describe('MusclePickerPage', () => {
     await user.click(screen.getByRole('radio', { name: /Upper body/ }))
     await user.click(tile('Chest'))
     // Each half now shows its own pick count.
-    expect(screen.getByRole('radio', { name: 'Upper body 1 selected' })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Lower body 1 selected' })).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('radio', { name: /^Upper body/ })).getByLabelText('1 selected'),
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('radio', { name: /^Lower body/ })).getByLabelText('1 selected'),
+    ).toBeInTheDocument()
   })
 
   it('on step 2 a primary is disabled with a P badge and a secondary shows S', async () => {

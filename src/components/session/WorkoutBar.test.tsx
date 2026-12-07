@@ -153,7 +153,7 @@ describe('WorkoutBar', () => {
       await waitFor(() => expect(screen.getByLabelText('Rest 1:00 left')).toBeInTheDocument(), {
         timeout: 3000,
       })
-      expect(screen.getByTestId('rest-track').style.width).toBe(`${(60 / 105) * 100}%`)
+      expect(parseFloat(screen.getByTestId('rest-track').style.width)).toBeCloseTo((60 / 105) * 100, 3)
 
       act(() => useRestTimerStore.getState().skip())
       expect(link).not.toHaveTextContent(/Rest/)

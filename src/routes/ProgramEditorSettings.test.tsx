@@ -42,7 +42,9 @@ describe('ProgramEditorPage - settings drawer', () => {
       'Archive program',
       'Delete program',
     ])
-    expect(within(sheet).getByRole('button', { name: 'Duplicate program Soon' })).toBeDisabled()
+    const duplicate = within(sheet).getByRole('button', { name: /^Duplicate program/ })
+    expect(duplicate).toBeDisabled()
+    expect(within(duplicate).getByText('Soon')).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: /^Day order/ })).toBeDisabled()
   })
 

@@ -32,7 +32,8 @@ test('program picker: opening an exercise page and coming back keeps query, sele
   const link = page.getByRole('link', { name: /Curl/ }).nth(6);
   await link.click();
   await expect(page).toHaveURL(/\/exercises\/db\//);
-  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /curl/i })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
 
   expect(page.url()).toBe(urlBefore);
   await expect(page.getByLabel('Search exercises')).toHaveValue('curl');
@@ -56,7 +57,8 @@ test('swap picker: the name opens the exercise page, the circle opens Keep / Res
 
   await page.getByRole('link', { name: /^Barbell Curl(?!s)/ }).click();
   await expect(page).toHaveURL(/\/exercises\/db\//);
-  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Barbell Curl', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   expect(page.url()).toBe(urlBefore);
   await expect(page.getByRole('searchbox')).toHaveValue('curl');
   await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -287,7 +287,7 @@ A **working set** = `type == 'working'` (checked or edited-in on finished workou
 - **Rolling view:** for each day d, sum sets in `[d − N + 1, d]`; plot the series (N user-selectable, default 7).
 
 ### 6.4 Records computation
-Maintain per-exercise bests derived on read (or cached and invalidated on any set write to that exercise): heaviest weight; best weight×reps product; rep-max grid (§6.2). "New record" at finish = any best strictly exceeded by this workout's sets vs. bests computed **excluding** this workout. Editing past workouts (LOG-13) invalidates caches.
+Maintain per-exercise bests derived on read (or cached and invalidated on any set write to that exercise): heaviest weight; rep-max grid (§6.2). "New record" = any best strictly exceeded by this workout's sets vs. bests computed from workouts that **started before** this one. A first session of an exercise, or a previously empty rep-max row, gives no record. Editing past workouts (LOG-13) invalidates caches.
 
 ---
 

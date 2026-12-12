@@ -145,3 +145,27 @@ test('a reset swap pre-fills the rows from the new exercise, row by row', async 
   await expect(page.getByRole('button', { name: /^Set 2 reps/ })).toHaveText(/^9/);
   await expect(page.getByRole('button', { name: 'Set 3 weight in kilograms' })).toHaveText('28');
 });
+
+test('REC-3: a logged five-rep record appears on the summary and in Progress', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedActiveProgram(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start workout' }).click();
+  await logSet(page, 1, '100', '5');
+  await finish(page);
+
+  await startPushA(page);
+  await logSet(page, 1, '105', '5');
+  await page.getByRole('button', { name: 'Workout menu' }).click();
+  await page.getByRole('button', { name: 'Finish workout' }).click();
+  await page.getByRole('dialog', { name: /^Finish with/ }).getByRole('button', { name: 'Finish workout' }).click();
+  const records = page.getByRole('region', { name: /New records/ });
+  const row = records.getByRole('listitem').filter({ hasText: 'Best for 5 reps' });
+  await expect(row.getByText('105 kg × 5', { exact: true })).toBeVisible();
+  await expect(row.getByText(/^Previous best 100 kg × 5 ·/)).toBeVisible();
+
+  await page.goto('/exercises/db/barbell-bench-press');
+  await page.getByRole('tab', { name: 'Progress' }).click();
+  const grid = page.locator('section').filter({ has: page.getByRole('heading', { name: /^Rep maxes/ }) });
+  await expect(grid.getByRole('listitem').nth(4).getByRole('link')).toHaveAccessibleName(/^5\s+105\s*kg\b/);
+});

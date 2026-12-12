@@ -16,7 +16,7 @@ import type { ProgramDraft } from '@/programs/model'
 import { COMPLETE, exercise, seedProgram, setAllUnilateral } from '@/workouts/test-fixtures'
 import { settings } from '@/db/repos/settings'
 import { summarizeWorkout } from '@/workouts/summary'
-import { computeRecords, topSetProgression } from '@/workouts/records'
+import { computeRecords, newRecords, topSetProgression } from '@/workouts/records'
 
 const ref = (exerciseId: string) => ({ source: 'db' as const, exerciseId })
 
@@ -533,6 +533,29 @@ describe('workouts.saveEdit', () => {
     id: newId(),
     completedAt: undefined,
     ...fields,
+  })
+
+  it('recognizes a later record on the first read after correcting an earlier weight', async () => {
+    const earlier = await finishedPush()
+    const later = await finishedPush()
+    await workouts.update(earlier.id, { startedAt: 1 })
+    await workouts.update(later.id, { startedAt: 2 })
+    await sets.patch(earlier.session.exercises[0].sets[0].id, { weight: 1000 })
+    await sets.patch(later.session.exercises[0].sets[0].id, { weight: 105 })
+    const target = (await workouts.loadSession(later.id))!.workout
+    const heaviest = async () => {
+      const [bench] = await workouts.historyForExercises([ref('bench')])
+      return newRecords(target, bench.history).find(record => record.kind === 'heaviest')
+    }
+    expect(await heaviest()).toBeUndefined()
+
+    const draft = draftOf((await workouts.loadSession(earlier.id))!)
+    draft.exercises[0].sets[0].weight = 100
+    await workouts.saveEdit(earlier.id, draft)
+    expect(await heaviest()).toMatchObject({
+      current: { workout: { id: later.id }, set: { weight: 105 } },
+      previous: { workout: { id: earlier.id }, set: { weight: 100 } },
+    })
   })
 
   it('recomputes the heaviest and session top set on the first read after correcting a weight', async () => {

@@ -76,6 +76,20 @@ async function loadCounted(
   return loaded
 }
 
+const exerciseKey = (ref: ExerciseRef) => `${ref.source}:${ref.exerciseId}`
+
+function groupByExercise(loaded: Awaited<ReturnType<typeof loadCounted>>): ExerciseHistoryByExercise[] {
+  const groups = new Map<string, ExerciseHistoryByExercise>()
+  for (const { workout, byExercise } of loaded) {
+    for (const [key, { exerciseRef, sets }] of byExercise) {
+      const group = groups.get(key) ?? { exerciseRef, history: [] }
+      group.history.push({ workout, sets })
+      groups.set(key, group)
+    }
+  }
+  return [...groups.values()]
+}
+
 export const workouts = {
   ...baseRepo,
 
@@ -317,15 +331,13 @@ export const workouts = {
    * recently finished workout that trained them.
    */
   async historyByExercise(): Promise<ExerciseHistoryByExercise[]> {
-    const groups = new Map<string, ExerciseHistoryByExercise>()
-    for (const { workout, byExercise } of await loadCounted(() => true)) {
-      for (const [key, { exerciseRef, sets }] of byExercise) {
-        const group = groups.get(key) ?? { exerciseRef, history: [] }
-        group.history.push({ workout, sets })
-        groups.set(key, group)
-      }
-    }
-    return [...groups.values()]
+    return groupByExercise(await loadCounted(() => true))
+  },
+
+  /** Counted history of the given exercises only, grouped like historyByExercise. */
+  async historyForExercises(refs: ExerciseRef[]): Promise<ExerciseHistoryByExercise[]> {
+    const keys = new Set(refs.map(exerciseKey))
+    return groupByExercise(await loadCounted((ref) => keys.has(exerciseKey(ref))))
   },
 
   /**

@@ -13,7 +13,7 @@ export type ExerciseNewRecords = { exerciseRef: ExerciseRef; records: NewRecord[
  * share card.
  */
 export function useWorkoutRecords(session: WorkoutSession | null): ExerciseNewRecords[] | null {
-  const [result, setResult] = useState<ExerciseNewRecords[] | null>(null)
+  const [result, setResult] = useState<{ session: WorkoutSession; groups: ExerciseNewRecords[] } | null>(null)
 
   useEffect(() => {
     if (!session) {
@@ -33,12 +33,12 @@ export function useWorkoutRecords(session: WorkoutSession | null): ExerciseNewRe
         const records = newRecords(session.workout, historyByKey.get(key) ?? [])
         if (records.length > 0) withRecords.push({ exerciseRef, records })
       }
-      setResult(withRecords)
+      setResult({ session, groups: withRecords })
     })
     return () => {
       cancelled = true
     }
   }, [session])
 
-  return result
+  return result && result.session === session ? result.groups : null
 }

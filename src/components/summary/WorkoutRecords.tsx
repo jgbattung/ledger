@@ -52,12 +52,12 @@ export function WorkoutRecords({ session }: { session: WorkoutSession }) {
                     className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 border-t border-border px-3.5 py-2.5 tabular-nums first:border-t-0"
                   >
                     <span className="text-[13px] text-muted-foreground">{label(record)}</span>
+                    <span className="col-start-1 row-start-2 text-base font-medium">
+                      {setText(record.current, unit)}
+                    </span>
                     <span className="col-start-2 row-span-2 row-start-1 self-center text-right text-[13px] font-semibold">
                       +{gain} {unitLabel(unit)}
                       <span className="block font-normal text-muted-foreground">vs before</span>
-                    </span>
-                    <span className="col-start-1 row-start-2 text-base font-medium">
-                      {setText(record.current, unit)}
                     </span>
                     <span className="col-span-2 mt-0.5 text-[13px] text-muted-foreground">
                       Previous best {setText(record.previous, unit)} · {formatRecordDate(record.previous.workout.startedAt)}

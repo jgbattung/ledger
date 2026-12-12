@@ -121,7 +121,7 @@ export function WorkoutSummaryPage() {
           <Stat label="Duration">{formatDuration(summary.durationMs)}</Stat>
         </dl>
 
-        <WorkoutRecords workoutId={workout.id} />
+        <WorkoutRecords session={session} />
 
         <h2 className="px-4 pt-6 pb-1 text-lg font-semibold">Exercises</h2>
         <ul>

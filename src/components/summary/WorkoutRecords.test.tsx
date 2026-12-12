@@ -1,5 +1,5 @@
-import { render, screen, within } from '@testing-library/react'
-import { beforeEach, expect, it } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { sets, settings, workoutExercises, workouts } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
 import { SettingsProvider } from '@/settings/SettingsProvider'
@@ -54,12 +54,18 @@ it('groups lb record lines in workout order and reads each set before its gain',
   }
 })
 
-it('clears old cards when switching to a workout with no records', async () => {
+it('clears old cards when switching to a workout with no records and stays empty once loaded', async () => {
   const bench = 'barbell-bench-press'
   const first = await log(14, [[bench, 100, 5]])
   const today = await log(15, [[bench, 105, 5]])
   const { container, rerender } = render(<WorkoutRecords session={today} />, { wrapper: SettingsProvider })
   await screen.findByRole('region', { name: /New records/ })
+  // Calls through to the real read; the spy only tells us when it has finished.
+  const read = vi.spyOn(workouts, 'historyForExercises')
   rerender(<WorkoutRecords session={first} />)
+  expect(container).toBeEmptyDOMElement()
+  expect(read).toHaveBeenCalledOnce()
+  await act(async () => { await read.mock.results[0].value })
+  read.mockRestore()
   expect(container).toBeEmptyDOMElement()
 })

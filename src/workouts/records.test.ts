@@ -131,6 +131,8 @@ it('credits only strictly beaten existing records to their highest improved rep 
       previous: { workout: eight.workout, set: eight.sets[0] } },
   ])
   expect(newRecords(five.workout, history)).toEqual([])
+  const tied = session(8, set(100, 5))
+  expect(newRecords(tied.workout, [five, tied])).toEqual([])
   const firstTwelve = session(7, set(85, 12))
   expect(newRecords(firstTwelve.workout, [ten, firstTwelve])).toEqual([])
 })

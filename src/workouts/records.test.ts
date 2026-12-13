@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ExerciseHistoryEntry } from '@/db/repos'
 import type { Set as SetRecord } from '@/db/types'
 import { e1rm } from '@/workouts/e1rm'
-import { computeRecords, formatRecordWeight, progressStatus, topSetProgression } from '@/workouts/records'
+import { computeRecords, formatRecordWeight, newRecords, progressStatus, topSetProgression } from '@/workouts/records'
 
 const timestamps = { createdAt: 0, updatedAt: 0, deletedAt: null }
 
@@ -111,4 +111,28 @@ it('rates the last three against the prior best only after four rated sessions',
   expect(progressStatus(sessions.slice(0, 7))).toMatchObject({ kind: 'improving', best: sessions[4] })
   expect(progressStatus(sessions.slice(0, 4))).toMatchObject({ kind: 'improving', best: sessions[1] })
   expect(progressStatus([...sessions.slice(0, 3), { ...sessions[3], e1rm: null }])).toBeNull()
+})
+
+it('credits only strictly beaten existing records to their highest improved rep threshold', () => {
+  const five = session(1, set(100, 5))
+  const six = session(2, set(95, 6))
+  const eight = session(3, set(92.5, 8))
+  const ten = session(4, set(90, 10))
+  const today = session(5, set(102.5, 5), set(102.5, 4), set(95, 8))
+  const later = session(6, set(120, 12))
+  const history = [later, today, ten, eight, six, five]
+  const heavy = { workout: today.workout, set: today.sets[0] }
+  const previous = { workout: five.workout, set: five.sets[0] }
+
+  expect(newRecords(today.workout, history)).toEqual([
+    { kind: 'heaviest', current: heavy, previous },
+    { kind: 'repMax', reps: 5, current: heavy, previous },
+    { kind: 'repMax', reps: 8, current: { workout: today.workout, set: today.sets[2] },
+      previous: { workout: eight.workout, set: eight.sets[0] } },
+  ])
+  expect(newRecords(five.workout, history)).toEqual([])
+  const tied = session(8, set(100, 5))
+  expect(newRecords(tied.workout, [five, tied])).toEqual([])
+  const firstTwelve = session(7, set(85, 12))
+  expect(newRecords(firstTwelve.workout, [ten, firstTwelve])).toEqual([])
 })

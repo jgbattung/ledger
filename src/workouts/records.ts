@@ -140,3 +140,38 @@ export function formatRecordDate(timestamp: number): string {
   const date = new Date(timestamp)
   return format(date, isSameYear(date, new Date()) ? 'd MMM' : 'd MMM yyyy')
 }
+
+export type NewRecord =
+  | { kind: 'heaviest'; current: RecordSource; previous: RecordSource }
+  | { kind: 'repMax'; reps: number; current: RecordSource; previous: RecordSource }
+
+/**
+ * REC-3: the records `workout` set for one exercise. `history` is that
+ * exercise's counted history (any order, may include later workouts). A record
+ * strictly beats an existing best from workouts that started before this one;
+ * a first session of the exercise and a previously empty rep-max row give no
+ * record. A set that beats several rep-max rows is reported once, at its
+ * highest row. Order: heaviest first, then rep maxes by ascending reps.
+ */
+export function newRecords(workout: Workout, history: ExerciseHistoryEntry[]): NewRecord[] {
+  const before = computeRecords(history.filter((entry) => entry.workout.startedAt < workout.startedAt))
+  const today = computeRecords(history.filter((entry) => entry.workout.id === workout.id))
+  if (!before || !today) return []
+
+  const records: NewRecord[] = []
+  if (today.heaviest.set.weight > before.heaviest.set.weight) {
+    records.push({ kind: 'heaviest', current: today.heaviest, previous: before.heaviest })
+  }
+
+  const bySet = new Map<string, { reps: number; current: RecordSource; previous: RecordSource }>()
+  for (let r = 1; r <= REP_MAX_ROWS; r++) {
+    const current = today.repMaxes[r - 1]
+    const previous = before.repMaxes[r - 1]
+    if (current && previous && current.set.weight > previous.set.weight) {
+      bySet.set(current.set.id, { reps: r, current, previous })
+    }
+  }
+  const repMaxes = [...bySet.values()].sort((a, b) => a.reps - b.reps)
+  for (const row of repMaxes) records.push({ kind: 'repMax', ...row })
+  return records
+}

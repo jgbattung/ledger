@@ -151,6 +151,21 @@ test('an added exercise behaves like a planned one: sets, check-off, note, L/R, 
   await page.getByRole('textbox', { name: 'Exercise note' }).fill('cable at the low pulley');
   await page.getByRole('button', { name: 'L/R' }).click();
   await expect(page.getByRole('button', { name: 'L/R' })).toHaveAttribute('aria-pressed', 'true');
+  // The chip flips before the write lands, so wait for both stored sets before reloading.
+  await expect
+    .poll(async () => {
+      const added = (await readStore<ExerciseRow>(page, 'workoutExercises')).find(
+        (row) => row.exerciseRef.exerciseId === 'cable-hammer-curl',
+      );
+      return (await readStore<SetRow>(page, 'sets')).filter(
+        (row) =>
+          row.workoutExerciseId === added?.id &&
+          row.deletedAt == null &&
+          row.type === 'working' &&
+          row.unilateral !== undefined,
+      ).length;
+    })
+    .toBe(2);
 
   // Focus is not persisted: a reload opens the first exercise, so go back to the added one.
   await page.reload();

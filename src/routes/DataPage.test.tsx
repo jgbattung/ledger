@@ -2,13 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '@/App'
+import { db } from '@/db/ledger'
 import { settings as settingsRepo } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
+import type { ExerciseRef, Set as SetRecord, Workout } from '@/db/types'
+import { resetAndHydrateCustomExercises } from '@/test/customExercises'
 
 /**
- * The Data page's backup status card, driven through its route. The file's
- * content is proven elsewhere: here the object URL and the anchor click are
- * browser boundaries that jsdom lacks.
+ * The Data page's backup status card and exports, driven through its route.
+ * The backup file's content is proven elsewhere. The object URL and the anchor
+ * click are browser boundaries that jsdom lacks.
  */
 
 const realCreateObjectURL = URL.createObjectURL
@@ -112,4 +115,144 @@ describe('Data page backup card', () => {
       expect(screen.getByText(detail)).toBeInTheDocument()
     },
   )
+})
+
+describe('Data page sets export', () => {
+  const base = { createdAt: 1, updatedAt: 1, deletedAt: null }
+
+  const workout = (id: string, startedAt: Date, fields: Partial<Workout> = {}): Workout => ({
+    ...base,
+    id,
+    name: id,
+    startedAt: startedAt.getTime(),
+    status: 'finished',
+    ...fields,
+  })
+
+  const exercise = (id: string, workoutId: string, orderIndex: number, exerciseRef: ExerciseRef) => ({
+    ...base,
+    id,
+    workoutId,
+    orderIndex,
+    exerciseRef,
+  })
+
+  const set = (
+    id: string,
+    workoutExerciseId: string,
+    orderIndex: number,
+    fields: Partial<SetRecord> = {},
+  ): SetRecord => ({
+    ...base,
+    id,
+    workoutExerciseId,
+    orderIndex,
+    type: 'working',
+    weight: 60,
+    reps: 5,
+    rir: 0,
+    rirIsPlus: false,
+    completedAt: 1,
+    ...fields,
+  })
+
+  const bundled = (exerciseId: string): ExerciseRef => ({ source: 'db', exerciseId })
+  const custom = (exerciseId: string): ExerciseRef => ({ source: 'custom', exerciseId })
+
+  it('exports each completed set of finished workouts in stored kg and leaves the backup status alone', async () => {
+    setClock(new Date(2026, 11, 25, 9, 30))
+    const backup = {
+      lastExportAt: new Date(2026, 11, 22, 18, 0).getTime(),
+      reminderSnoozedUntil: 1_800_000_000_000,
+    }
+    await settingsRepo.update({ unit: 'lb', backup })
+
+    const muscles = { primaryMuscles: [], secondaryMuscles: [] }
+    await db.customExercises.bulkAdd([
+      { ...base, ...muscles, id: 'c1', name: 'SSB Squat' },
+      { ...base, ...muscles, id: 'c2', name: 'Zercher Squat', deletedAt: 3 },
+    ])
+    await resetAndHydrateCustomExercises()
+
+    // The live program was renamed after the workout; the file keeps the old name.
+    await db.programs.add({
+      ...base,
+      id: 'p1',
+      name: 'Renamed',
+      isActive: false,
+      isArchived: false,
+      currentDayIndex: 0,
+      currentCycleIndex: 0,
+    })
+    // Ids sort against the expected order, so only a real sort passes.
+    await db.workouts.bulkAdd([
+      workout('a-later', new Date(2026, 11, 20, 12), { name: 'Legs' }),
+      workout('b-earlier', new Date(2026, 11, 10, 12), {
+        name: 'Push',
+        programId: 'p1',
+        programName: 'PPL',
+      }),
+      workout('deleted', new Date(2026, 11, 11, 12), { deletedAt: 2 }),
+      workout('discarded', new Date(2026, 11, 12, 12), { status: 'discarded' }),
+      workout('running', new Date(2026, 11, 13, 12), { status: 'in_progress' }),
+    ])
+    await db.workoutExercises.bulkAdd([
+      exercise('e1-squat', 'b-earlier', 1, bundled('barbell-squat')),
+      exercise('e2-bench', 'b-earlier', 0, bundled('barbell-bench-press')),
+      { ...exercise('e3-removed', 'b-earlier', 2, bundled('dumbbell-lunges')), deletedAt: 2 },
+      exercise('e4-custom', 'a-later', 0, custom('c1')),
+      exercise('e5-old-custom', 'a-later', 1, custom('c2')),
+      exercise('e6', 'deleted', 0, bundled('dumbbell-lunges')),
+      exercise('e7', 'discarded', 0, bundled('dumbbell-lunges')),
+      exercise('e8', 'running', 0, bundled('dumbbell-lunges')),
+    ])
+    await db.sets.bulkAdd([
+      set('s1', 'e2-bench', 4, { weight: 61.23496995, reps: 6, rir: 4, rirIsPlus: true }),
+      set('s2', 'e2-bench', 3, { completedAt: undefined }),
+      set('s3', 'e2-bench', 2, { reps: 7, rir: 1 }),
+      set('s4', 'e2-bench', 1, { deletedAt: 2 }),
+      set('s5', 'e2-bench', 0, { reps: 8, rir: 2 }),
+      set('s6', 'e2-bench', 2, { type: 'warmup', weight: 40 }),
+      set('s7', 'e2-bench', 1, { type: 'warmup', deletedAt: 2 }),
+      set('s8', 'e2-bench', 0, { type: 'warmup', weight: 20, reps: 10 }),
+      set('s9', 'e1-squat', 0, { weight: 100 }),
+      set('t1', 'e3-removed', 0),
+      set('t2', 'e4-custom', 0, { weight: 80 }),
+      set('t3', 'e5-old-custom', 0, { weight: 70 }),
+      set('t4', 'e6', 0),
+      set('t5', 'e7', 0),
+      set('t6', 'e8', 0),
+    ])
+
+    let file: Blob | undefined
+    URL.createObjectURL = (blob) => {
+      file = blob as Blob
+      return 'blob:sets'
+    }
+    const user = userEvent.setup()
+    renderDataPage()
+    expect(await screen.findByText('3 days ago')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Export sets as CSV/ }))
+    await waitFor(() => expect(file).toBeDefined())
+
+    // The header is asserted with the builder; these are the data rows.
+    expect((await file!.text()).split('\r\n').slice(1)).toEqual([
+      '2026-12-10,Push,PPL,Barbell Bench Press,1,warmup,20,10,0,false,,,,,,,',
+      '2026-12-10,Push,PPL,Barbell Bench Press,2,warmup,40,5,0,false,,,,,,,',
+      '2026-12-10,Push,PPL,Barbell Bench Press,1,working,60,8,2,false,,,,,,,',
+      '2026-12-10,Push,PPL,Barbell Bench Press,2,working,60,7,1,false,,,,,,,',
+      '2026-12-10,Push,PPL,Barbell Bench Press,3,working,61.23496995,6,4,true,,,,,,,',
+      '2026-12-10,Push,PPL,Barbell Squat,1,working,100,5,0,false,,,,,,,',
+      '2026-12-20,Legs,,SSB Squat,1,working,80,5,0,false,,,,,,,',
+      '2026-12-20,Legs,,Zercher Squat,1,working,70,5,0,false,,,,,,,',
+      '',
+    ])
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Export sets as CSV/ })).toBeEnabled(),
+    )
+    expect(screen.getByText('3 days ago')).toBeInTheDocument()
+    expect((await settingsRepo.get())?.backup).toEqual(backup)
+  })
 })

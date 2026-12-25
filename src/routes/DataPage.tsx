@@ -1,5 +1,7 @@
 import { differenceInCalendarDays, format } from 'date-fns'
 import { BackLink } from '@/components/BackLink'
+import { RestoreRow } from '@/components/data/RestoreRow'
+import { SettingsSection } from '@/components/SettingsSection'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field-error'
 import { now } from '@/db/ids'
@@ -69,6 +71,10 @@ export function DataPage() {
       ) : (
         <BackupCard lastExportAt={settings.backup.lastExportAt} />
       )}
+
+      <SettingsSection title="More exports">
+        <RestoreRow />
+      </SettingsSection>
     </div>
   )
 }

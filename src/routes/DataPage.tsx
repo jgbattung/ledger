@@ -1,19 +1,13 @@
-import { differenceInCalendarDays, format } from 'date-fns'
+import { format } from 'date-fns'
 import { BackLink } from '@/components/BackLink'
+import { EraseRow } from '@/components/data/EraseRow'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field-error'
-import { now } from '@/db/ids'
 import { useSettings } from '@/settings/SettingsProvider'
 import { useBackupExport } from '@/settings/useBackupExport'
+import { relativeDay } from '@/lib/format'
 
 const CARD_CLASS = 'mt-6 rounded-lg border border-border bg-card p-3.5'
-
-/** Age in local calendar days; a date ahead of the clock reads "Today". */
-function relativeDay(timestamp: number): string {
-  const days = differenceInCalendarDays(now(), timestamp)
-  if (days <= 0) return 'Today'
-  return days === 1 ? 'Yesterday' : `${days} days ago`
-}
 
 /** Backup status card (design-system 20). */
 function BackupCard({ lastExportAt }: { lastExportAt: number | undefined }) {
@@ -69,6 +63,8 @@ export function DataPage() {
       ) : (
         <BackupCard lastExportAt={settings.backup.lastExportAt} />
       )}
+
+      {settings !== null && <EraseRow lastExportAt={settings.backup.lastExportAt} />}
     </div>
   )
 }

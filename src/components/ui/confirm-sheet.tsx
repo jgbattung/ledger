@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 
@@ -19,10 +19,16 @@ type ConfirmSheetProps = {
   cancelLabel: string
   tone: 'destructive' | 'neutral'
   onConfirm: () => void
+  /** Extra content between the description and the buttons; scrolls if tall. */
+  children?: ReactNode
+  /** Disables both buttons. The caller also ignores `onOpenChange` meanwhile. */
+  pending?: boolean
+  /** Disables only the confirm button, which takes a muted fill. */
+  confirmDisabled?: boolean
 }
 
 const BUTTON =
-  'flex h-12 w-full items-center justify-center rounded-md text-base font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50'
+  'flex h-12 w-full items-center justify-center rounded-md text-base font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50'
 
 export function ConfirmSheet({
   open,
@@ -33,6 +39,9 @@ export function ConfirmSheet({
   cancelLabel,
   tone,
   onConfirm,
+  children,
+  pending,
+  confirmDisabled,
 }: ConfirmSheetProps) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   return (
@@ -50,16 +59,20 @@ export function ConfirmSheet({
           <SheetTitle className="text-base font-semibold">{title}</SheetTitle>
           <SheetDescription>{description}</SheetDescription>
         </div>
-        <div className="flex flex-col gap-2 px-4 pb-4 pt-2">
+        {children && <div className="min-h-0 overflow-y-auto px-4 py-2">{children}</div>}
+        <div className="flex shrink-0 flex-col gap-2 px-4 pb-4 pt-2">
           <button
             type="button"
             onClick={onConfirm}
+            disabled={pending || confirmDisabled}
             data-tone={tone}
             className={cn(
               BUTTON,
-              tone === 'destructive'
-                ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:border dark:border-destructive/40 dark:bg-destructive/15 dark:text-destructive-tint-foreground dark:hover:bg-destructive/25'
-                : 'bg-primary text-primary-foreground hover:bg-primary/90',
+              confirmDisabled
+                ? 'bg-muted text-muted-foreground disabled:opacity-100'
+                : tone === 'destructive'
+                  ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:border dark:border-destructive/40 dark:bg-destructive/15 dark:text-destructive-tint-foreground dark:hover:bg-destructive/25'
+                  : 'bg-primary text-primary-foreground hover:bg-primary/90',
             )}
           >
             {confirmLabel}
@@ -68,6 +81,7 @@ export function ConfirmSheet({
             type="button"
             ref={cancelRef}
             onClick={() => onOpenChange(false)}
+            disabled={pending}
             className={cn(BUTTON, 'bg-secondary text-secondary-foreground hover:bg-accent')}
           >
             {cancelLabel}

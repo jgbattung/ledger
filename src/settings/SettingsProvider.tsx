@@ -1,12 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { settings as settingsRepo } from '@/db/repos'
+import { STORAGE_KEYS } from '@/lib/storageKeys'
 import type { Settings, Theme, Unit } from '@/db/types'
 
-const THEME_CACHE_KEY = 'ledger-theme'
-
 function readCachedTheme(): Theme {
-  const stored = localStorage.getItem(THEME_CACHE_KEY)
+  const stored = localStorage.getItem(STORAGE_KEYS.theme)
   return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
 }
 
@@ -57,7 +56,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [resolvedTheme])
 
   useEffect(() => {
-    localStorage.setItem(THEME_CACHE_KEY, theme)
+    localStorage.setItem(STORAGE_KEYS.theme, theme)
   }, [theme])
 
   const updateSettings = (patch: Partial<Omit<Settings, 'id' | 'createdAt'>>) => {

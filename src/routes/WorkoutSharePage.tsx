@@ -4,10 +4,10 @@ import { Download, Share2 } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
 import { WorkoutShareCard, type ShareTemplate } from '@/components/summary/WorkoutShareCard'
 import { SegmentedControl } from '@/components/ui/segmented-control'
+import { downloadFile } from '@/lib/download'
 import { workoutPath } from '@/lib/paths'
 import {
   canShareFiles,
-  downloadImage,
   renderCardPng,
   shareFilename,
   shareImage,
@@ -83,7 +83,7 @@ export function WorkoutSharePage() {
     try {
       const blob = await renderCardPng(node)
       const filename = shareFilename(session.workout)
-      if (mode === 'save') downloadImage(blob, filename)
+      if (mode === 'save') downloadFile(blob, filename)
       else await shareImage(blob, filename)
     } catch {
       // Nothing destructive happened: the buttons re-enable and the page stays.

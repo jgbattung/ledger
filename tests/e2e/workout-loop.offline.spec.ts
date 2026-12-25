@@ -1,17 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { fillAllSets, readStore, seedActiveProgram, doneFromSummary } from './workout-loop-helpers';
-
-/** Waits until the service worker controls the page, then cuts the network. */
-async function goOffline(page: Page, context: BrowserContext) {
-  await page.goto('/');
-  await page.evaluate(() => navigator.serviceWorker.ready);
-  await page.reload();
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, {
-    timeout: 120_000,
-  });
-  await context.setOffline(true);
-}
+import { expect, test } from '@playwright/test';
+import { fillAllSets, goOffline, readStore, seedActiveProgram, doneFromSummary } from './workout-loop-helpers';
 
 // Offline is the normal state in the gym: the whole program workout loop must
 // run with the network off. Runs against `vite preview` of the prod build

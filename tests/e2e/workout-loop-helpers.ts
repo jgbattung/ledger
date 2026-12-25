@@ -1,6 +1,17 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
 
 export { seedActiveProgram, PPL_SIX } from './program-rotation-helpers';
+
+/** Waits until the service worker controls the page, then cuts the network. */
+export async function goOffline(page: Page, context: BrowserContext) {
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, {
+    timeout: 120_000,
+  });
+  await context.setOffline(true);
+}
 
 /** Reads every row of an IndexedDB store of the app's `ledger` database. */
 export async function readStore<T = Record<string, unknown>>(page: Page, store: string): Promise<T[]> {

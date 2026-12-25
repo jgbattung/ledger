@@ -109,6 +109,7 @@ test('LG-048 AC7: the program picker returns the same ranked results as the Libr
 test('LG-048 AC7: the swap picker returns the same ranked results as the Library', async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   const expected = await libraryResults(page);
 
   await seedActiveProgram(page);

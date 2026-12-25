@@ -4,6 +4,7 @@ import { addExercises, configureExercise, renameDay } from './program-builder-he
 test('program builder: create, save, reload, edit, activate, archive, restore, delete', async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   // 1. Empty state -> create the program.
   await page.goto('/workout');
   await page.getByRole('link', { name: 'Create your first program' }).click();

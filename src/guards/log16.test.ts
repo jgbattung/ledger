@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { SetType } from '@/db/types'
+import { sourceFiles } from './sourceFiles'
 
 /**
  * LOG-16 guard: sets are strictly warm-up or working. No superset, drop set,
@@ -17,16 +18,6 @@ const setTypeIsExact: Equals<SetType, 'warmup' | 'working'> = true
 const FORBIDDEN = /super-?set|drop[ -]?set|myo-?rep|failure[ -]?set/i
 const srcDir = path.resolve(import.meta.dirname, '..')
 const self = path.resolve(import.meta.filename)
-
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) return sourceFiles(full)
-    return /\.(ts|tsx|css|json)$/.test(entry.name) && !entry.name.endsWith('.d.json.ts')
-      ? [full]
-      : []
-  })
-}
 
 describe('LOG-16 guard', () => {
   it('SetType is exactly warmup | working', () => {

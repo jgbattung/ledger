@@ -14,6 +14,9 @@ function resolveSystemTheme(): 'light' | 'dark' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
+/** The sRGB value of `--background` in `src/index.css`, per theme. */
+const THEME_COLORS = { light: '#ffffff', dark: '#0a1016' }
+
 type SettingsContextValue = {
   settings: Settings | null
   updateSettings: (patch: Partial<Omit<Settings, 'id' | 'createdAt'>>) => void
@@ -54,6 +57,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', resolvedTheme === 'dark')
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', THEME_COLORS[resolvedTheme])
   }, [resolvedTheme])
 
   useEffect(() => {

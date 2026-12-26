@@ -9,9 +9,9 @@ import type { ExerciseRef, Set as SetRecord, Workout } from '@/db/types'
 import { resetAndHydrateCustomExercises } from '@/test/customExercises'
 
 /**
- * The Data page's backup status card and exports, driven through its route.
- * The backup file's content is proven elsewhere. The object URL and the anchor
- * click are browser boundaries that jsdom lacks.
+ * The Data page's backup status card, exports and storage row, driven through
+ * its route. The backup file's content is proven elsewhere. The object URL, the
+ * anchor click and `navigator.storage` are browser boundaries that jsdom lacks.
  */
 
 const realCreateObjectURL = URL.createObjectURL
@@ -21,6 +21,30 @@ const realRevokeObjectURL = URL.revokeObjectURL
 function setClock(date: Date) {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(date)
+}
+
+/**
+ * Stands in for the browser's StorageManager. Like the real one, its methods
+ * only work when called on the object itself.
+ */
+function stubStorage({
+  persisted,
+  onPersist,
+}: {
+  persisted: boolean
+  onPersist?: () => Promise<boolean>
+}) {
+  const storage = {
+    granted: persisted,
+    async persisted() {
+      return this.granted
+    },
+    async persist() {
+      this.granted = onPersist ? await onPersist() : this.granted
+      return this.granted
+    },
+  }
+  Object.defineProperty(navigator, 'storage', { value: storage, configurable: true })
 }
 
 function renderDataPage() {
@@ -41,6 +65,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   URL.createObjectURL = realCreateObjectURL
   URL.revokeObjectURL = realRevokeObjectURL
+  Reflect.deleteProperty(navigator, 'storage')
   window.history.pushState({}, '', '/')
 })
 
@@ -254,5 +279,61 @@ describe('Data page sets export', () => {
     )
     expect(screen.getByText('3 days ago')).toBeInTheDocument()
     expect((await settingsRepo.get())?.backup).toEqual(backup)
+  })
+})
+
+describe('Data page storage row', () => {
+  it('reads "Persisted" with nothing to retry when the browser keeps the data', async () => {
+    stubStorage({ persisted: true })
+    renderDataPage()
+
+    expect(await screen.findByText('Persisted')).toBeInTheDocument()
+    expect(screen.queryByText('Best-effort')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
+  it('goes from "Best-effort" to "Persisted" when "Try again" is granted', async () => {
+    stubStorage({ persisted: false, onPersist: async () => true })
+    const user = userEvent.setup()
+    renderDataPage()
+
+    expect(await screen.findByText('Best-effort')).toBeInTheDocument()
+    expect(screen.queryByText('Persisted')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByText('Persisted')).toBeInTheDocument()
+    expect(screen.queryByText('Best-effort')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { how: 'answers no', onPersist: async () => false },
+    {
+      how: 'rejects',
+      onPersist: async () => {
+        throw new Error('forced')
+      },
+    },
+  ])('says Chrome refused and keeps "Try again" when persist() $how', async ({ onPersist }) => {
+    const refusal =
+      "Chrome didn't allow it yet. Installing the app or allowing notifications can help."
+    stubStorage({ persisted: false, onPersist })
+    const user = userEvent.setup()
+    renderDataPage()
+
+    expect(await screen.findByText('Best-effort')).toBeInTheDocument()
+    expect(screen.queryByText(refusal)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument()
+    expect(screen.getByText('Best-effort')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('reads "Best-effort" with no "Try again" when the browser has no Storage API', async () => {
+    renderDataPage()
+
+    expect(await screen.findByText('Best-effort')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 })

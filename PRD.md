@@ -236,7 +236,7 @@ Global rule — **ANA-0 (amended — scoped E1RM exception)**: **E1RM (estimated
 
 ### 5.9 Data, Settings & Platform (DATA / SET)
 
-- **DATA-1** — `navigator.storage.persist()` requested on first launch; result surfaced in Settings ("storage: persisted / best-effort"). *Accept: Settings shows the status.*
+- **DATA-1** — `navigator.storage.persist()` requested on first launch; result surfaced on the Data page (More, "Data & export") ("storage: persisted / best-effort"). *Accept: the Data page shows the status.*
 - **DATA-2** — PWA installability: valid manifest + service worker; installed app launches fullscreen/standalone and works fully offline from first post-install launch. *Accept: Lighthouse PWA installable check passes; airplane-mode launch works.*
 - **DATA-3** — **Off-device backup = Supabase sync** (§5.10). The folder-based auto-backup originally planned is dropped: Android Chrome (Ji's primary device) does not support the File System Access API, and Ji's OneDrive is not syncing on his devices. Manual JSON export (DATA-4) remains the sync-independent safety net. *Accept: no File System Access API code exists; backup story = SYNC-* + DATA-4.*
 - **DATA-4** — Manual export any time: full backup as **JSON** (complete, restorable) and **CSV** (workouts/sets flat table, for analysis). *Accept: both files download with correct contents.*

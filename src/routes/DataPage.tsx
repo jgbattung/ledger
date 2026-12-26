@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { differenceInCalendarDays, format } from 'date-fns'
 import { Download } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
+import { StorageRow } from '@/components/data/StorageRow'
 import { SettingsSection } from '@/components/SettingsSection'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field-error'
@@ -122,6 +123,9 @@ export function DataPage() {
 
       <SettingsSection title="More exports">
         <ExportSetsRow />
+      </SettingsSection>
+      <SettingsSection title="Storage">
+        <StorageRow />
       </SettingsSection>
     </div>
   )

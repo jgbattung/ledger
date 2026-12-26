@@ -42,6 +42,16 @@ const byOrder = <T extends { orderIndex: number }>(a: T, b: T) => a.orderIndex -
 const sameExercise = (a: ExerciseRef, b: ExerciseRef) =>
   a.source === b.source && a.exerciseId === b.exerciseId
 
+function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
+    const group = groups.get(keyOf(row))
+    if (group) group.push(row)
+    else groups.set(keyOf(row), [row])
+  }
+  return groups
+}
+
 /**
  * The one definition of a counted set: checked working sets (warm-ups never)
  * that are not soft-deleted, on non-deleted exercises of finished,
@@ -224,6 +234,38 @@ export const workouts = {
       }),
     )
     return { workout, exercises }
+  },
+
+  /**
+   * Every finished, non-deleted workout, oldest first, shaped as
+   * `loadSession` shapes one. Each table is read once: a year of training is
+   * thousands of exercises.
+   */
+  async finishedSessions(): Promise<WorkoutSession[]> {
+    return db.transaction('r', [db.workouts, db.workoutExercises, db.sets], async () => {
+      const finished = (await db.workouts.where('status').equals('finished').toArray())
+        .filter((row) => row.deletedAt == null)
+        .sort((a, b) => a.startedAt - b.startedAt)
+      const exercisesByWorkout = groupBy(
+        (await db.workoutExercises.toArray()).filter((row) => row.deletedAt == null).sort(byOrder),
+        (row) => row.workoutId,
+      )
+      const setsByExercise = groupBy(
+        (await db.sets.toArray()).filter((row) => row.deletedAt == null).sort(byOrder),
+        (row) => row.workoutExerciseId,
+      )
+      return finished.map((workout) => ({
+        workout,
+        exercises: (exercisesByWorkout.get(workout.id) ?? []).map((exercise) => {
+          const live = setsByExercise.get(exercise.id) ?? []
+          return {
+            exercise,
+            sets: live.filter((set) => set.type !== 'warmup'),
+            warmups: live.filter((set) => set.type === 'warmup'),
+          }
+        }),
+      }))
+    })
   },
 
   /**

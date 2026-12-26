@@ -108,7 +108,7 @@ Per-exercise user state, keyed by ExerciseRef: `isFavorite`, `lastUsed?: { weigh
 `pose: 'front' | 'side' | 'back'`, `takenAt`, `blob` (image Blob in IndexedDB), `thumbnailBlob?`.
 
 ### 3.12 `settings` (single row, id = 'settings')
-`defaultRir: 0`, `defaultRestSeconds: 180`, `defaultWarmupSetCount: 2` (confirmed default), `unit: 'kg' | 'lb'` , `theme: 'light' | 'dark' | 'system'`, `weekStartsOn: 'mon' | 'sun'` (analytics bucketing only), `dashboardWidgets: WidgetConfig[]`, `backup: { lastExportAt? }`, `sync: { autoSyncEnabled, lastSyncedAt?, lastPulledAt: Record<table, timestamp> }`.
+`defaultRir: 0`, `defaultRestSeconds: 180`, `defaultWarmupSetCount: 2` (confirmed default), `unit: 'kg' | 'lb'` , `theme: 'light' | 'dark' | 'system'`, `weekStartsOn: 'mon' | 'sun'` (analytics bucketing only), `dashboardWidgets: WidgetConfig[]`, `backup: { lastExportAt?, reminderSnoozedUntil? }`, `sync: { autoSyncEnabled, lastSyncedAt?, lastPulledAt: Record<table, timestamp> }`.
 Settings sync across devices like any other record, except device-local fields (`lastPulledAt`, auth session) which stay local.
 
 ### 3.13 Unit rule (global)

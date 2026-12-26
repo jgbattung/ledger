@@ -1,6 +1,7 @@
 import { format } from 'date-fns'
 import { toBlob } from 'html-to-image'
 import { APP_NAME } from '@/config/app'
+import { downloadFile } from '@/lib/download'
 
 /** The share card is laid out at 360x640 CSS px and exported at 3x: 1080x1920. */
 export const CARD_WIDTH = 360
@@ -34,18 +35,6 @@ export function canShareFiles(): boolean {
   )
 }
 
-/** Saves the blob through a temporary download link. */
-export function downloadImage(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
-}
-
 /**
  * Opens the system share sheet with the PNG when the browser can share files,
  * otherwise downloads it. A cancelled share (AbortError) is silent; any other
@@ -54,14 +43,14 @@ export function downloadImage(blob: Blob, filename: string): void {
  */
 export async function shareImage(blob: Blob, filename: string): Promise<void> {
   if (!canShareFiles()) {
-    downloadImage(blob, filename)
+    downloadFile(blob, filename)
     return
   }
   try {
     await navigator.share({ files: [new File([blob], filename, { type: 'image/png' })] })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return
-    downloadImage(blob, filename)
+    downloadFile(blob, filename)
   }
 }
 

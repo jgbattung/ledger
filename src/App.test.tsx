@@ -68,7 +68,7 @@ describe('App shell', () => {
     }
   })
 
-  it('reaches Settings and the Exercise Library through the More menu', async () => {
+  it('reaches Settings, the Exercise Library and Data & export through the More menu', async () => {
     const user = userEvent.setup()
     render(<App />)
     await act(async () => {
@@ -82,6 +82,13 @@ describe('App shell', () => {
     await user.click(within(nav()).getByRole('link', { name: 'More' }))
     await user.click(screen.getByRole('link', { name: /Exercise Library/ }))
     expect(screen.getByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument()
+
+    await user.click(within(nav()).getByRole('link', { name: 'More' }))
+    await user.click(screen.getByRole('link', { name: 'Data & export' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Data & export' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Back to More' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'More' })).toBeInTheDocument()
   })
 
   it('redirects an unmatched path to the Dashboard', async () => {

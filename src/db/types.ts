@@ -174,6 +174,7 @@ export type Settings = BaseRecord & {
   dashboardWidgets: WidgetConfig[]
   backup: {
     lastExportAt?: number
+    reminderSnoozedUntil?: number
   }
   sync: {
     autoSyncEnabled: boolean

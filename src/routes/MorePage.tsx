@@ -7,8 +7,8 @@ import { SoonRow } from '@/components/SoonRow'
  *
  * Rows ship in final approved order with the unbuilt ones disabled, so a later
  * story enables its own row in a one-line diff and never re-sorts the menu.
- * `/more/settings` and `/more/library` are nested paths but NOT nested UI -
- * there is deliberately no `<Outlet />` on this screen.
+ * `/more/settings`, `/more/library` and `/more/data` are nested paths but NOT
+ * nested UI - there is deliberately no `<Outlet />` on this screen.
  */
 export function MorePage() {
   return (
@@ -29,7 +29,7 @@ export function MorePage() {
           <SoonRow label="Body measurements" />
         </li>
         <li>
-          <SoonRow label="Data & export" />
+          <MenuLinkRow to="/more/data" label="Data & export" />
         </li>
       </ul>
     </div>

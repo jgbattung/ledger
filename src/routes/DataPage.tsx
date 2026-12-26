@@ -3,6 +3,7 @@ import { format } from 'date-fns'
 import { Download } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
 import { EraseRow } from '@/components/data/EraseRow'
+import { RestoreRow } from '@/components/data/RestoreRow'
 import { StorageRow } from '@/components/data/StorageRow'
 import { SettingsSection } from '@/components/SettingsSection'
 import { Button } from '@/components/ui/button'
@@ -118,6 +119,7 @@ export function DataPage() {
 
       <SettingsSection title="More exports">
         <ExportSetsRow />
+        <RestoreRow />
       </SettingsSection>
       <SettingsSection title="Storage">
         <StorageRow />

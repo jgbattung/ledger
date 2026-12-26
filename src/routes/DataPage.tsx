@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { differenceInCalendarDays, format } from 'date-fns'
+import { format } from 'date-fns'
 import { Download } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
+import { EraseRow } from '@/components/data/EraseRow'
 import { StorageRow } from '@/components/data/StorageRow'
 import { SettingsSection } from '@/components/SettingsSection'
 import { Button } from '@/components/ui/button'
@@ -13,15 +14,9 @@ import { downloadFile } from '@/lib/download'
 import { exerciseName } from '@/programs/model'
 import { useSettings } from '@/settings/SettingsProvider'
 import { useBackupExport } from '@/settings/useBackupExport'
+import { relativeDay } from '@/lib/format'
 
 const CARD_CLASS = 'mt-6 rounded-lg border border-border bg-card p-3.5'
-
-/** Age in local calendar days; a date ahead of the clock reads "Today". */
-function relativeDay(timestamp: number): string {
-  const days = differenceInCalendarDays(now(), timestamp)
-  if (days <= 0) return 'Today'
-  return days === 1 ? 'Yesterday' : `${days} days ago`
-}
 
 /** Backup status card (design-system 20). */
 function BackupCard({ lastExportAt }: { lastExportAt: number | undefined }) {
@@ -127,6 +122,7 @@ export function DataPage() {
       <SettingsSection title="Storage">
         <StorageRow />
       </SettingsSection>
+      {settings !== null && <EraseRow lastExportAt={settings.backup.lastExportAt} />}
     </div>
   )
 }

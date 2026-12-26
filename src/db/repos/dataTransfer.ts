@@ -1,6 +1,7 @@
 import { db } from '@/db/ledger'
 import { now } from '@/db/ids'
 import type { BaseRecord, Settings } from '@/db/types'
+import { STORAGE_KEYS } from '@/lib/storageKeys'
 
 export type BackupSnapshot = {
   schemaVersion: number
@@ -9,7 +10,7 @@ export type BackupSnapshot = {
   tables: Record<string, BaseRecord[]>
 }
 
-/** Whole-database reads for backup (DATA-4). */
+/** Whole-database operations: the backup read (DATA-4) and the erase (DATA-6). */
 export const dataTransfer = {
   /**
    * Reads every user table at one point in time, soft-deleted rows included.
@@ -32,5 +33,15 @@ export const dataTransfer = {
     }))
 
     return { schemaVersion: db.verno, exportedAt, tables }
+  },
+  /**
+   * Hard-deletes every row of every table in one transaction, then removes the
+   * app's localStorage keys. A failed erase keeps both. Does not reload.
+   */
+  async eraseAll(): Promise<void> {
+    await db.transaction('rw', db.tables, async () => {
+      for (const table of db.tables) await table.clear()
+    })
+    for (const key of Object.values(STORAGE_KEYS)) localStorage.removeItem(key)
   },
 }

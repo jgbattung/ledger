@@ -6,6 +6,7 @@ import { useSessionStore } from '@/stores/sessionStore'
 import { resetDb } from '@/db/test-utils'
 import { programs } from '@/db/repos'
 import { emptyDraft } from '@/programs/model'
+import { SettingsProvider } from '@/settings/SettingsProvider'
 import { DashboardPage } from './DashboardPage'
 
 const ref = (exerciseId: string) => ({ source: 'db' as const, exerciseId })
@@ -34,9 +35,11 @@ async function seed(
 
 function renderPage() {
   return render(
-    <MemoryRouter>
-      <DashboardPage />
-    </MemoryRouter>,
+    <SettingsProvider>
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>
+    </SettingsProvider>,
   )
 }
 
@@ -268,12 +271,14 @@ describe('DashboardPage - Start and Resume (LG-022)', () => {
 
   function renderRouted() {
     return render(
-      <MemoryRouter initialEntries={['/']}>
-        <Routes>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/session" element={<Where />} />
-        </Routes>
-      </MemoryRouter>,
+      <SettingsProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/session" element={<Where />} />
+          </Routes>
+        </MemoryRouter>
+      </SettingsProvider>,
     )
   }
 

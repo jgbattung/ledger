@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useSettings } from '@/settings/SettingsProvider'
 import { BackLink } from '@/components/BackLink'
+import { SettingsSection } from '@/components/SettingsSection'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { Stepper, formatSeconds } from '@/components/ui/stepper'
 import { cn } from '@/lib/utils'
@@ -21,15 +22,6 @@ const WEEK_START_OPTIONS: { value: WeekStart; label: string }[] = [
   { value: 'mon', label: 'Mon' },
   { value: 'sun', label: 'Sun' },
 ]
-
-function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="mt-8 first:mt-6">
-      <h2 className="text-sm font-medium text-muted-foreground">{title}</h2>
-      <div className="mt-2 divide-y divide-border border-y border-border">{children}</div>
-    </section>
-  )
-}
 
 function SettingsRow({
   label,

@@ -47,6 +47,9 @@
   --success-foreground: oklch(0.21 0.02 250);
   --warning: oklch(0.72 0.16 75);
   --warning-foreground: oklch(0.21 0.02 250);
+  /* Warning-tinted card (design-system 21); resolves per theme on <html>. */
+  --warning-tint: color-mix(in oklab, var(--warning) 12%, var(--card));
+  --warning-tint-border: color-mix(in oklab, var(--warning) 55%, var(--border));
   --info: oklch(0.54 0.13 241.7);
   --info-foreground: oklch(0.99 0 0);
   --border: oklch(0.922 0.005 250);
@@ -149,6 +152,8 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning-tint-border: var(--warning-tint-border);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
   --color-border: var(--border);

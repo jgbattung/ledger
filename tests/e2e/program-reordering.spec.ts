@@ -37,6 +37,9 @@ async function drag(page: Page, handle: Locator, target: Locator) {
     for (let i = 1; i <= steps; i++) await page.mouse.move(at(i).x, at(i).y);
     await page.mouse.up();
   }
+  // dnd-kit swallows every click for 50 ms after a drop. An in-page timer queues
+  // behind its own, so the next click lands even on a busy machine.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
 }
 
 /** Saves the editor, reloads the app and reopens the program. */

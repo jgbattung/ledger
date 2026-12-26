@@ -4,6 +4,7 @@ import type { SetFields } from '@/db/repos/sets'
 import { LastExerciseError, type InsertPosition, type SwapMode } from '@/db/repos/workoutExercises'
 import { refKey } from '@/exercises/listing'
 import type { ExerciseRef, Set as SetRecord, Unit, Workout, WorkoutExercise } from '@/db/types'
+import { STORAGE_KEYS } from '@/lib/storageKeys'
 import { useRestTimerStore } from '@/stores/restTimerStore'
 import {
   applyEntry,
@@ -109,12 +110,11 @@ const WORKOUT_NOTE_KEY = 'workout'
  * cancel an in-flight IndexedDB write (the connection is force-closed), so the
  * journal is replayed on the next hydrate and dropped once the write lands.
  */
-const NOTE_JOURNAL_KEY = 'ledger.pendingNotes'
 type NoteJournal = { workoutId: string; notes: Record<string, string> }
 
 function readNoteJournal(): NoteJournal | null {
   try {
-    const raw = localStorage.getItem(NOTE_JOURNAL_KEY)
+    const raw = localStorage.getItem(STORAGE_KEYS.pendingNotes)
     return raw ? (JSON.parse(raw) as NoteJournal) : null
   } catch {
     return null
@@ -124,8 +124,8 @@ function readNoteJournal(): NoteJournal | null {
 function writeNoteJournal(journal: NoteJournal | null) {
   try {
     if (journal && Object.keys(journal.notes).length > 0) {
-      localStorage.setItem(NOTE_JOURNAL_KEY, JSON.stringify(journal))
-    } else localStorage.removeItem(NOTE_JOURNAL_KEY)
+      localStorage.setItem(STORAGE_KEYS.pendingNotes, JSON.stringify(journal))
+    } else localStorage.removeItem(STORAGE_KEYS.pendingNotes)
   } catch {
     // Storage can be blocked: the write-through path still runs.
   }

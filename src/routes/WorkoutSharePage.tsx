@@ -12,6 +12,7 @@ import {
   shareFilename,
   shareImage,
 } from '@/lib/shareImage'
+import { STORAGE_KEYS } from '@/lib/storageKeys'
 import { useGoBack } from '@/lib/useGoBack'
 import { primaryMusclesOf, summarizeWorkout } from '@/workouts/summary'
 import { useWorkoutSession } from '@/workouts/useWorkoutSession'
@@ -21,12 +22,11 @@ const TEMPLATES: { value: ShareTemplate; label: string }[] = [
   { value: 'sticker', label: 'Sticker' },
   { value: 'ledger', label: 'Ledger' },
 ]
-const TEMPLATE_KEY = 'ledger-share-template'
 
 /** The last template, remembered per device (a UI convenience, not history). */
 function readTemplate(): ShareTemplate {
   try {
-    const stored = localStorage.getItem(TEMPLATE_KEY)
+    const stored = localStorage.getItem(STORAGE_KEYS.shareTemplate)
     if (TEMPLATES.some((option) => option.value === stored)) return stored as ShareTemplate
   } catch {
     // Storage can be blocked; the default is fine.
@@ -69,7 +69,7 @@ export function WorkoutSharePage() {
   const pick = (next: ShareTemplate) => {
     setTemplate(next)
     try {
-      localStorage.setItem(TEMPLATE_KEY, next)
+      localStorage.setItem(STORAGE_KEYS.shareTemplate, next)
     } catch {
       // Not remembered; nothing else depends on it.
     }

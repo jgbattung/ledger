@@ -95,3 +95,22 @@ test('theme toggle applies .dark and both themes paint distinct tokens', async (
 
   expect(lightBackground).not.toBe(darkBackground);
 });
+
+test('the theme-color meta follows the system live and the chosen theme over it', async ({
+  page,
+}) => {
+  const themeColor = page.locator('meta[name="theme-color"]');
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/more/settings');
+  const themeGroup = page.getByRole('radiogroup', { name: 'Theme' });
+  await expect(themeGroup.getByRole('radio', { name: 'System' })).toBeChecked();
+  await expect(themeColor).toHaveAttribute('content', '#ffffff');
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(themeColor).toHaveAttribute('content', '#0a1016');
+
+  // The system is still dark: the app's own choice wins.
+  await themeGroup.getByRole('radio', { name: 'Light' }).click();
+  await expect(themeColor).toHaveAttribute('content', '#ffffff');
+});

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { programs, WorkoutInProgressError, type ProgramTree } from '@/db/repos'
+import { BackupBanner } from '@/components/dashboard/BackupBanner'
 import { CompletionBanner } from '@/components/programs/CompletionBanner'
 import { UpNextCard } from '@/components/programs/UpNextCard'
 import { buttonVariants } from '@/components/ui/button'
@@ -87,6 +88,7 @@ export function DashboardPage() {
   return (
     <div className="pt-6">
       <h1 className="text-2xl font-semibold">Dashboard</h1>
+      <BackupBanner />
       {trees === null ? (
         <div className="mt-6 h-40 animate-pulse rounded-lg bg-muted" aria-hidden="true" />
       ) : !active || nextIndex === -1 ? (

@@ -7,6 +7,7 @@ import {
   requestRestNotificationPermission,
   showRestNotification,
 } from '@/lib/restNotification'
+import { STORAGE_KEYS } from '@/lib/storageKeys'
 import { useSessionStore } from '@/stores/sessionStore'
 
 /**
@@ -38,14 +39,13 @@ type RestTimerState = {
   reconcile: (workoutId: string | null) => void
 }
 
-const STORAGE_KEY = 'ledger-rest-timer'
 const DEFAULT_REST_SECONDS = 180
 
 type Stored = { workoutId: string; endsAt: number; totalSeconds: number }
 
 function readStored(): Stored | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(STORAGE_KEYS.restTimer)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<Stored> | null
     if (
@@ -64,8 +64,8 @@ function readStored(): Stored | null {
 
 function writeStored(value: Stored | null) {
   try {
-    if (value) localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
-    else localStorage.removeItem(STORAGE_KEY)
+    if (value) localStorage.setItem(STORAGE_KEYS.restTimer, JSON.stringify(value))
+    else localStorage.removeItem(STORAGE_KEYS.restTimer)
   } catch {
     // Storage unavailable: the timer still works for this page load.
   }

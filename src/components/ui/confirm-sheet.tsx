@@ -23,6 +23,8 @@ type ConfirmSheetProps = {
   children?: ReactNode
   /** Disables both buttons. The caller also ignores `onOpenChange` meanwhile. */
   pending?: boolean
+  /** Disables only the confirm button, which takes a muted fill. */
+  confirmDisabled?: boolean
 }
 
 const BUTTON =
@@ -39,6 +41,7 @@ export function ConfirmSheet({
   onConfirm,
   children,
   pending,
+  confirmDisabled,
 }: ConfirmSheetProps) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   return (
@@ -61,13 +64,15 @@ export function ConfirmSheet({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             data-tone={tone}
             className={cn(
               BUTTON,
-              tone === 'destructive'
-                ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:border dark:border-destructive/40 dark:bg-destructive/15 dark:text-destructive-tint-foreground dark:hover:bg-destructive/25'
-                : 'bg-primary text-primary-foreground hover:bg-primary/90',
+              confirmDisabled
+                ? 'bg-muted text-muted-foreground disabled:opacity-100'
+                : tone === 'destructive'
+                  ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:border dark:border-destructive/40 dark:bg-destructive/15 dark:text-destructive-tint-foreground dark:hover:bg-destructive/25'
+                  : 'bg-primary text-primary-foreground hover:bg-primary/90',
             )}
           >
             {confirmLabel}

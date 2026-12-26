@@ -1,18 +1,20 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { settings as settingsRepo } from '@/db/repos'
+import { STORAGE_KEYS } from '@/lib/storageKeys'
 import type { Settings, Theme, Unit } from '@/db/types'
 
-const THEME_CACHE_KEY = 'ledger-theme'
-
 function readCachedTheme(): Theme {
-  const stored = localStorage.getItem(THEME_CACHE_KEY)
+  const stored = localStorage.getItem(STORAGE_KEYS.theme)
   return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
 }
 
 function resolveSystemTheme(): 'light' | 'dark' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
+
+/** The sRGB value of `--background` in `src/index.css`, per theme. */
+const THEME_COLORS = { light: '#ffffff', dark: '#0a1016' }
 
 type SettingsContextValue = {
   settings: Settings | null
@@ -54,10 +56,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', resolvedTheme === 'dark')
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', THEME_COLORS[resolvedTheme])
   }, [resolvedTheme])
 
   useEffect(() => {
-    localStorage.setItem(THEME_CACHE_KEY, theme)
+    localStorage.setItem(STORAGE_KEYS.theme, theme)
   }, [theme])
 
   const updateSettings = (patch: Partial<Omit<Settings, 'id' | 'createdAt'>>) => {

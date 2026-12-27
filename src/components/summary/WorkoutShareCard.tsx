@@ -13,6 +13,7 @@ import {
   formatDuration,
   formatSetRuns,
   formatVolume,
+  heatLevels,
   type SetRuns,
   type WorkoutSummary,
 } from '@/workouts/summary'
@@ -151,7 +152,7 @@ export function WorkoutShareCard({
             </span>
           </div>
           <MuscleMap
-            setsByMuscle={summary.setsByMuscle}
+            levels={heatLevels(summary.setsByMuscle)}
             figureClassName="h-[160px]"
             className="mt-2.5"
           />
@@ -230,7 +231,7 @@ export function WorkoutShareCard({
         <p className="text-sm text-muted-foreground">{workout.programName}</p>
       ) : null}
       <MuscleMap
-        setsByMuscle={summary.setsByMuscle}
+        levels={heatLevels(summary.setsByMuscle)}
         figureClassName="h-[168px]"
         className="mt-3"
       />

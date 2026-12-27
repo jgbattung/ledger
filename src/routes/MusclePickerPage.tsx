@@ -157,7 +157,7 @@ function MuscleStep({ step, basePath }: { step: Step; basePath: string }) {
                       highlight={[muscle]}
                       crop={half}
                       view={MUSCLE_VIEW[muscle]}
-                      className="h-[74px] w-[58px]"
+                      className="h-[74px] w-auto"
                     />
                     <span
                       className={cn(

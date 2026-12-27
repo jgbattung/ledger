@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { format } from 'date-fns'
 import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
 import { YearGrid } from '@/components/levels/YearGrid'
 import type { WorkoutSession } from '@/db/repos'
 import type { WeekStart } from '@/db/types'
+import { workoutPath } from '@/lib/paths'
 import { countOf, formatSets, workoutDays, workoutsPerWeek } from '@/workouts/analytics'
+import { primaryMusclesOf, summarizeWorkout } from '@/workouts/summary'
 
 function YearArrow({
   label,
@@ -29,6 +33,27 @@ function YearArrow({
   )
 }
 
+function WorkoutRow({ session, now }: { session: WorkoutSession; now: number }) {
+  const { workout } = session
+  const { workingSets } = summarizeWorkout(session, primaryMusclesOf, now)
+  return (
+    <li>
+      <Link
+        to={workoutPath(workout.id)}
+        className="grid min-h-14 grid-cols-[minmax(0,1fr)_16px] items-center gap-2.5 py-2.5 tabular-nums outline-none hover:bg-foreground/[0.03] focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+      >
+        <span className="flex min-w-0 items-baseline gap-1">
+          <span className="truncate font-medium">{workout.name}</span>
+          <span className="shrink-0 text-[13px] text-muted-foreground">
+            {format(workout.startedAt, 'EEE d MMM')} · {countOf(workingSets, 'set')}
+          </span>
+        </span>
+        <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
+      </Link>
+    </li>
+  )
+}
+
 type ConsistencyProps = {
   /** Finished workouts, oldest first. */
   sessions: WorkoutSession[]
@@ -36,16 +61,29 @@ type ConsistencyProps = {
   weekStartsOn: WeekStart
 }
 
-/** This week against the usual, and one calendar year of workout days (design-system 23d). */
+/**
+ * This week against the usual, one calendar year of workout days, and the
+ * workouts of the selected day (design-system 23d).
+ */
 export function Consistency({ sessions, now, weekStartsOn }: ConsistencyProps) {
   const currentYear = new Date(now).getFullYear()
   const [year, setYear] = useState(currentYear)
+  const [selected, setSelected] = useState<number>()
   const { thisWeek, usual } = useMemo(
     () => workoutsPerWeek(sessions, { weekStartsOn, now }),
     [sessions, weekStartsOn, now],
   )
-  const days = useMemo(() => [...workoutDays(sessions).keys()], [sessions])
+  const byDay = useMemo(() => workoutDays(sessions), [sessions])
+  const days = useMemo(() => [...byDay.keys()], [byDay])
   const firstYear = days.length ? Math.min(currentYear, new Date(days[0]).getFullYear()) : currentYear
+
+  // Before a tap, the day of the year's latest workout; days are oldest first.
+  const shown = selected ?? days.findLast((day) => new Date(day).getFullYear() === year)
+  const rows = shown === undefined ? [] : [...(byDay.get(shown) ?? [])].reverse()
+  const showYear = (next: number) => {
+    setYear(next)
+    setSelected(undefined)
+  }
 
   return (
     <section>
@@ -63,19 +101,30 @@ export function Consistency({ sessions, now, weekStartsOn }: ConsistencyProps) {
             label="Previous year"
             icon={ChevronLeft}
             disabled={year <= firstYear}
-            onClick={() => setYear(year - 1)}
+            onClick={() => showYear(year - 1)}
           />
           <YearArrow
             label="Next year"
             icon={ChevronRight}
             disabled={year >= currentYear}
-            onClick={() => setYear(year + 1)}
+            onClick={() => showYear(year + 1)}
           />
         </div>
       </div>
       <div className="rounded-lg border bg-card px-3.5 pt-4 pb-3.5">
-        <YearGrid year={year} weekStartsOn={weekStartsOn} days={days} />
+        <YearGrid
+          year={year}
+          weekStartsOn={weekStartsOn}
+          days={days}
+          selected={selected}
+          onSelect={setSelected}
+        />
       </div>
+      <ul>
+        {rows.map((session) => (
+          <WorkoutRow key={session.workout.id} session={session} now={now} />
+        ))}
+      </ul>
     </section>
   )
 }

@@ -1,4 +1,10 @@
-import { differenceInCalendarWeeks, startOfDay, startOfWeek, subWeeks } from 'date-fns'
+import {
+  differenceInCalendarDays,
+  differenceInCalendarWeeks,
+  startOfDay,
+  startOfWeek,
+  subWeeks,
+} from 'date-fns'
 import { ALL_MUSCLES } from '@/components/library/muscleGroups'
 import type { ExerciseHistoryByExercise, WorkoutSession } from '@/db/repos'
 import type { ExerciseRef, WeekStart } from '@/db/types'
@@ -242,4 +248,10 @@ export function workoutDays(sessions: WorkoutSession[]): Map<number, WorkoutSess
     else days.set(day, [session])
   }
   return days
+}
+
+/** The day fewest calendar days from the tapped one, the earlier on a tie. */
+export function nearestDay(days: number[], tapped: number): number | undefined {
+  const away = (day: number) => Math.abs(differenceInCalendarDays(day, tapped))
+  return [...days].sort((a, b) => away(a) - away(b) || a - b)[0]
 }

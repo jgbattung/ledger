@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
 import { resetDb } from '@/db/test-utils'
 import { sets, workouts } from '@/db/repos'
@@ -127,20 +128,31 @@ describe('ExerciseDetailPage History tab', () => {
     await resetDb()
   })
 
-  it('loads history on the History tab and never mentions an estimated max', async () => {
+  it('shows the same session e1RM as the Progress tab, and none for a session without one', async () => {
     const { programId, pushId } = await seed()
-    await finishedWorkout(programId, pushId, thisYear(0, 3), [{ weight: 30, reps: 10, rir: 1 }])
+    // The later, heavier set would give 132.0: the first working set decides.
+    await finishedWorkout(programId, pushId, thisYear(0, 3), [
+      { weight: 100, reps: 5, rir: 1 },
+      { weight: 110, reps: 5, rir: 1 },
+    ])
+    await finishedWorkout(programId, pushId, thisYear(0, 10), [{ weight: 60, reps: 15, rir: 1 }])
     const router = createMemoryRouter(
       [{ path: '/exercises/:source/:exerciseId', element: <ExerciseDetailPage /> }],
       { initialEntries: ['/exercises/db/barbell-bench-press?tab=history'] },
     )
-    const { container } = render(
+    render(
       <SettingsProvider>
         <RouterProvider router={router} />
       </SettingsProvider>,
     )
-    expect(await screen.findByText('30 kg × 10')).toBeInTheDocument()
-    expect(container.textContent).not.toMatch(/e1rm|1rm/i)
+    const [unrated, rated] = await screen.findAllByRole('link', { name: /^Open workout, / })
+    expect(rated).toHaveTextContent(/e1RM\s*120\.0/)
+    expect(rated).toHaveAccessibleName(/, e1RM 120\.0 kg$/)
+    expect(unrated).not.toHaveTextContent(/e1rm/i)
+    expect(unrated).not.toHaveAccessibleName(/e1rm/i)
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Progress' }))
+    expect(await screen.findByRole('link', { name: /100 kg × 5, RIR 1, e1RM 120\.0 kg/ })).toBeInTheDocument()
   })
 })
 

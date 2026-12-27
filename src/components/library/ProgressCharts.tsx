@@ -206,7 +206,16 @@ function E1rmTip({ active, payload, unit }: Partial<TooltipContentProps<number, 
   )
 }
 
-export function E1rmChart({ sessions, unit }: { sessions: ProgressSession[]; unit: Unit }) {
+export function E1rmChart({
+  sessions,
+  unit,
+  compact = false,
+}: {
+  sessions: ProgressSession[]
+  unit: Unit
+  /** The Dashboard widget's size: shorter, no side padding and no printed values. */
+  compact?: boolean
+}) {
   const points = e1rmSeries(sessions)
   const data: E1rmDatum[] = points.map((point) => ({ at: point.workout.startedAt, value: toDisplay(point.e1rm, unit), point }))
   const dates = data.map((d) => d.at)
@@ -249,14 +258,20 @@ export function E1rmChart({ sessions, unit }: { sessions: ProgressSession[]; uni
   const value = (p: E1rmPoint) => formatE1rm(p.e1rm, unit)
 
   return (
-    <div className="px-4">
+    <div className={compact ? undefined : 'px-4'}>
       <div
-        className="h-56"
+        // Recharts makes its layers focusable, so a tap would outline the plot.
+        className={compact ? 'h-[130px] [&_g]:outline-none' : 'h-56'}
         role="img"
         aria-label={`e1RM in ${unitLabel(unit)} over ${sessionCount(points.length)}, ${dateRange(dates)}. First ${value(first)}, best ${value(best)}, latest ${value(latest)}.`}
       >
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={data} margin={{ top: 24, right: 0, bottom: 0, left: 0 }}>
+          <LineChart
+            data={data}
+            margin={{ top: compact ? 10 : 24, right: 0, bottom: 0, left: 0 }}
+            accessibilityLayer={!compact}
+            role={compact ? 'presentation' : undefined}
+          >
             <CartesianGrid vertical={false} stroke="var(--border)" />
             <XAxis {...timeAxis(dates)} />
             <YAxis {...valueAxis(data.map((d) => d.value))} />
@@ -269,7 +284,7 @@ export function E1rmChart({ sessions, unit }: { sessions: ProgressSession[]; uni
               activeDot={{ r: 5, ...seriesDot }}
               isAnimationActive={false}
             >
-              <LabelList content={label} />
+              {compact ? null : <LabelList content={label} />}
             </Line>
           </LineChart>
         </ResponsiveContainer>

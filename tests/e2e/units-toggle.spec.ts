@@ -65,7 +65,7 @@ test('LOG-15: 100 kg shows as 220.5 lb and back as 100 kg, and stored sets never
   const before = await storedSets(page);
 
   const volume = page.locator('dl').getByText('Volume').locator('..').locator('dd');
-  const history = page.getByRole('tabpanel').locator('> ul > li').first();
+  const history = page.getByRole('tabpanel').getByRole('link', { name: /^Open workout, / }).first();
 
   // lb: 100 kg reads 220.5 lb; summary volume 800 kg reads 1,764 lb.
   await setUnit(page, 'lb');

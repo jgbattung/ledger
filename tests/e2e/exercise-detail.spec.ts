@@ -127,7 +127,7 @@ test('LIB-9: sets logged across two workouts show both sessions, newest first', 
   await expect(page).toHaveURL(/tab=history/);
 
   const panel = page.getByRole('tabpanel');
-  const blocks = panel.locator('> ul > li');
+  const blocks = panel.getByRole('link', { name: /^Open workout, / });
   await expect(blocks).toHaveCount(2);
   await expect(blocks.nth(0)).toContainText('62.5 kg × 10');
   await expect(blocks.nth(0)).toContainText('Push B');

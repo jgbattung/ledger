@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeftRight, Ellipsis, Flame, Info, Target } from 'lucide-react'
+import { E1rmReadout } from '@/components/session/E1rmReadout'
 import { MergeSidesSheet } from '@/components/session/MergeSidesSheet'
 import { ExerciseNoteCard } from '@/components/session/ExerciseNoteCard'
 import { SetTable } from '@/components/session/SetTable'
 import { TargetsSheet } from '@/components/session/TargetsSheet'
 import { WarmupSheet } from '@/components/session/WarmupSheet'
 import { exercisePath } from '@/exercises/detail'
+import { refKey } from '@/exercises/listing'
 import { exerciseName } from '@/programs/model'
 import { useUnit } from '@/settings/SettingsProvider'
 import { fromUnilateral, repPlaceholder, sidesDiffer } from '@/workouts/model'
@@ -59,10 +61,15 @@ export function ExerciseFocus({
   const pad = useSessionStore((state) => state.pad)
   const openSwipeSetId = useSessionStore((state) => state.openSwipeSetId)
   const previous = useSessionStore((state) => state.previousByExercise[entry.exercise.id])
+  const exercises = useSessionStore((state) => state.exercises)
   const { exercise, sets, warmups } = entry
   const warmupsDone = warmups.filter((row) => row.completedAt != null).length
 
   const name = exerciseName(exercise.exerciseRef)
+  // An exercise can be in the workout twice; its saved e1RM reads both entries, in order.
+  const todaySets = exercises
+    .filter((other) => refKey(other.exercise.exerciseRef) === refKey(exercise.exerciseRef))
+    .flatMap((other) => other.sets)
   const canSwap =
     !sets.some((set) => set.completedAt != null) && warmupsDone === 0
   const unilateralOn = sets.some((set) => set.unilateral != null)
@@ -90,14 +97,17 @@ export function ExerciseFocus({
 
   return (
     <div>
-      <div className="px-4 pt-3.5">
-        <h2 className="text-xl leading-tight font-semibold tracking-tight">{name}</h2>
-        {exercise.swappedFrom ? (
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Swapped from {exerciseName(exercise.swappedFrom)}
-          </p>
-        ) : null}
-        <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">{subtitle(entry)}</p>
+      <div className="flex items-start justify-between gap-3 px-4 pt-3.5">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl leading-tight font-semibold tracking-tight break-words">{name}</h2>
+          {exercise.swappedFrom ? (
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Swapped from {exerciseName(exercise.swappedFrom)}
+            </p>
+          ) : null}
+          <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">{subtitle(entry)}</p>
+        </div>
+        <E1rmReadout exerciseRef={exercise.exerciseRef} sets={todaySets} />
       </div>
 
       <div className="flex gap-1.5 overflow-x-auto px-4 pt-1 pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

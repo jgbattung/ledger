@@ -1,4 +1,4 @@
-import { differenceInCalendarWeeks, startOfWeek, subWeeks } from 'date-fns'
+import { differenceInCalendarWeeks, startOfDay, startOfWeek, subWeeks } from 'date-fns'
 import { ALL_MUSCLES } from '@/components/library/muscleGroups'
 import type { ExerciseHistoryByExercise, WorkoutSession } from '@/db/repos'
 import type { ExerciseRef, WeekStart } from '@/db/types'
@@ -71,6 +71,17 @@ export function weeklyLevel(value: number): HeatStep {
   return shown < 10 ? 2 : 3
 }
 
+/** The week-start setting as date-fns takes it. */
+export const weekOptions = (weekStartsOn: WeekStart) =>
+  ({ weekStartsOn: weekStartsOn === 'mon' ? 1 : 0 }) as const
+
+/** Complete weeks since the first finished workout; `sessions` are oldest first. */
+function completeWeeks(sessions: WorkoutSession[], weekStartsOn: WeekStart, now: number): number {
+  if (sessions.length === 0) return 0
+  const first = sessions[0].workout.startedAt
+  return Math.max(0, differenceInCalendarWeeks(now, first, weekOptions(weekStartsOn)))
+}
+
 type MusclesOf = (ref: ExerciseRef) => Muscle[]
 
 export type WeekVolume = {
@@ -120,11 +131,8 @@ export function weeklyVolume(
     musclesOf,
   }: { window: WeeksWindow; weekStartsOn: WeekStart; now: number; musclesOf: MusclesOf },
 ): WeeklyVolume {
-  const options = { weekStartsOn: weekStartsOn === 'mon' ? 1 : 0 } as const
-  const available = sessions.length
-    ? Math.max(0, differenceInCalendarWeeks(now, sessions[0].workout.startedAt, options))
-    : 0
-  const fullWeeks = Math.min(window, available)
+  const options = weekOptions(weekStartsOn)
+  const fullWeeks = Math.min(window, completeWeeks(sessions, weekStartsOn, now))
   const thisWeek = startOfWeek(now, options)
   const weeks: WeekVolume[] = Array.from({ length: fullWeeks + 1 }, (_, index) => ({
     start: startOfWeek(subWeeks(thisWeek, fullWeeks - index), options).getTime(),
@@ -199,4 +207,39 @@ export function muscleVolume(
       ),
     })),
   }
+}
+
+/**
+ * Finished workouts this week, and the usual number a week: the average of up to
+ * the last 52 complete weeks, `null` before the first one is over.
+ * `sessions` are oldest first.
+ */
+export function workoutsPerWeek(
+  sessions: WorkoutSession[],
+  { weekStartsOn, now }: { weekStartsOn: WeekStart; now: number },
+): { thisWeek: number; usual: number | null } {
+  const options = weekOptions(weekStartsOn)
+  const weeks = Math.min(52, completeWeeks(sessions, weekStartsOn, now))
+  const currentStart = startOfWeek(now, options)
+  const usualStart = startOfWeek(subWeeks(currentStart, weeks), options)
+  let thisWeek = 0
+  let before = 0
+  for (const { workout } of sessions) {
+    const start = startOfWeek(workout.startedAt, options).getTime()
+    if (start === currentStart.getTime()) thisWeek += 1
+    else if (start >= usualStart.getTime() && start < currentStart.getTime()) before += 1
+  }
+  return { thisWeek, usual: weeks === 0 ? null : before / weeks }
+}
+
+/** The workouts of each trained day, keyed by the day's local start in ms. */
+export function workoutDays(sessions: WorkoutSession[]): Map<number, WorkoutSession[]> {
+  const days = new Map<number, WorkoutSession[]>()
+  for (const session of sessions) {
+    const day = startOfDay(session.workout.startedAt).getTime()
+    const logged = days.get(day)
+    if (logged) logged.push(session)
+    else days.set(day, [session])
+  }
+  return days
 }

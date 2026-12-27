@@ -52,6 +52,8 @@
   --warning-tint-border: color-mix(in oklab, var(--warning) 55%, var(--border));
   /* The current, incomplete week on the weekly bars (design-system 23); resolves per theme on <html>. */
   --series-now: color-mix(in oklab, var(--series-weight) 45%, var(--background));
+  /* A day without a workout on the year grid (design-system 23d). */
+  --day-off: color-mix(in oklab, var(--foreground) 11%, var(--background));
   --info: oklch(0.54 0.13 241.7);
   --info-foreground: oklch(0.99 0 0);
   --border: oklch(0.922 0.005 250);
@@ -112,6 +114,7 @@
   --border: oklch(0.3 0.02 250);
   --input: oklch(0.3 0.02 250);
   --ring: oklch(0.66 0.13 241.7);
+  --day-off: color-mix(in oklab, var(--foreground) 15%, var(--background));
 
   --rir-0: oklch(0.7 0.13 25);
   --rir-1: oklch(0.7 0.13 55);

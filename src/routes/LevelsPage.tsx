@@ -1,6 +1,7 @@
 import { useMemo, useRef, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
+import { Consistency } from '@/components/levels/Consistency'
 import { RecordsList } from '@/components/levels/RecordsList'
 import { WeeklySetsChart } from '@/components/levels/WeeklySetsChart'
 import { WeeksControl } from '@/components/levels/WeeksControl'
@@ -199,7 +200,7 @@ export function LevelsPage() {
   return (
     <div ref={column} className="mx-auto max-w-2xl pt-6">
       <h1 className="text-2xl font-semibold">Levels</h1>
-      {!groups || !volume ? null : groups.length === 0 ? (
+      {!data || !groups || !weekStartsOn || !volume ? null : groups.length === 0 ? (
         <>
           <MuscleMap levels={{}} showViewLabels figureClassName="h-[260px]" className="mt-6" />
           <div className="pt-5 text-center">
@@ -212,6 +213,7 @@ export function LevelsPage() {
       ) : (
         <>
           <Volume volume={volume} weeks={weeks} />
+          <Consistency sessions={data.sessions} now={data.now} weekStartsOn={weekStartsOn} />
           <RecordsList groups={groups} />
         </>
       )}

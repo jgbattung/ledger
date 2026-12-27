@@ -249,7 +249,7 @@ writeFileSync(
 )
 
 const working = sets.filter((set) => set.type === 'working').length
-console.log(
+process.stdout.write(
   `Wrote ${output}: ${workouts.length} workouts, ${working} working sets, ` +
-    `${sets.length - working} warm-up sets, ${programs.length} programs.`,
+    `${sets.length - working} warm-up sets, ${programs.length} programs.\n`,
 )

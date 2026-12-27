@@ -140,7 +140,8 @@ export function MiniMuscleMap({ setsByMuscle }: { setsByMuscle: SetsByMuscle }) 
   const levels = heatLevels(setsByMuscle)
   const worked = workedMuscles(setsByMuscle)
   return (
-    <span className="flex gap-0.5">
+    // `relative` keeps the absolutely positioned `sr-only` text inside the scrolling list.
+    <span className="relative flex gap-0.5">
       {(['front', 'back'] as const).map((view) => (
         <svg
           key={view}

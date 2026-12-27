@@ -127,7 +127,7 @@ test('editing a past workout updates History and records, in the chosen unit, wh
   await expect(volume).toContainText('6,200');
 
   await page.goto('/exercises/db/barbell-bench-press?tab=history');
-  const history = page.getByRole('tabpanel').locator('> ul > li').first();
+  const history = page.getByRole('tabpanel').getByRole('link', { name: /^Open workout, / }).first();
   await expect(history).toContainText('120 kg × 10');
   await page.getByRole('tab', { name: 'Progress' }).click();
   const repMaxes = page

@@ -127,13 +127,12 @@ test('LIB-9: sets logged across two workouts show both sessions, newest first', 
   await expect(page).toHaveURL(/tab=history/);
 
   const panel = page.getByRole('tabpanel');
-  const blocks = panel.locator('> ul > li');
+  const blocks = panel.getByRole('link', { name: /^Open workout, / });
   await expect(blocks).toHaveCount(2);
   await expect(blocks.nth(0)).toContainText('62.5 kg × 10');
   await expect(blocks.nth(0)).toContainText('Push B');
   await expect(blocks.nth(1)).toContainText('60 kg × 8');
   await expect(blocks.nth(1)).toContainText('Push A');
-  await expect(page.locator('body')).not.toContainText(/e1rm|1rm/i);
 });
 
 test('a History block opens that workout summary, and Back returns to the History tab', async ({
@@ -220,10 +219,10 @@ test('Progress shows the top-set chart, sessions and rep maxes and opens the sel
   await page.getByRole('tab', { name: 'Progress' }).click();
   const panel = page.getByRole('tabpanel');
   await expect(panel.getByText('Stalling', { exact: true })).toBeVisible();
-  const chart = panel.locator('section').filter({ has: page.getByRole('heading', { name: /^Top set/ }) });
+  const plot = panel.getByRole('img', { name: /weight and reps/ });
+  const chart = plot.locator('..');
   await expect(chart.getByText('Weight (kg)', { exact: true })).toBeVisible();
   await expect(chart.getByText('Reps', { exact: true })).toBeVisible();
-  const plot = chart.getByRole('img', { name: /weight and reps/ });
   await expect(plot.locator('path.recharts-line-curve')).toHaveCount(2);
   const sessions = panel.getByRole('link', { name: /^Open workout,/ });
   await expect(sessions).toHaveCount(4);

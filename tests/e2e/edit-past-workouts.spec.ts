@@ -23,7 +23,7 @@ test('fix a typo\'d 1000 kg set from the summary and the volume and History upda
   await expect(volume).toContainText('50,800');
 
   await page.goto('/exercises/db/barbell-bench-press?tab=history');
-  const lines = page.getByRole('tabpanel').locator('> ul > li').first().locator('li');
+  const lines = page.getByRole('tabpanel').getByRole('link', { name: /^Open workout, / }).first().locator('li');
   await expect(lines).toHaveCount(3);
   await expect(lines.nth(0)).toContainText('80 kg × 10');
   await expect(lines.nth(1)).toContainText(/^1,?000 kg × 10/);

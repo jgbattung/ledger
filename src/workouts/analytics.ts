@@ -165,3 +165,38 @@ export function weeklyVolume(
     })),
   }
 }
+
+export type MuscleVolume = VolumeFigures & {
+  weeks: { start: number; current: boolean; sets: number }[]
+  /** Every exercise that credited the muscle in any of the weeks. */
+  exercises: ({ exerciseRef: ExerciseRef } & VolumeFigures)[]
+}
+
+/** One muscle's part of `weeklyVolume`; its exercises add up to its numbers. */
+export function muscleVolume(
+  volume: WeeklyVolume,
+  muscle: Muscle,
+  musclesOf: MusclesOf,
+): MuscleVolume {
+  const refs = new Map<string, ExerciseRef>()
+  for (const week of volume.weeks) {
+    for (const { exerciseRef } of week.byExercise) {
+      if (musclesOf(exerciseRef).includes(muscle)) refs.set(exerciseKey(exerciseRef), exerciseRef)
+    }
+  }
+  return {
+    ...figures(volume.weeks, (week) => week.byMuscle[muscle] ?? 0),
+    weeks: volume.weeks.map(({ start, current, byMuscle }) => ({
+      start,
+      current,
+      sets: byMuscle[muscle] ?? 0,
+    })),
+    exercises: [...refs].map(([key, exerciseRef]) => ({
+      exerciseRef,
+      ...figures(
+        volume.weeks,
+        (week) => week.byExercise.find((entry) => exerciseKey(entry.exerciseRef) === key)?.sets ?? 0,
+      ),
+    })),
+  }
+}

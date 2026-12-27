@@ -50,6 +50,14 @@ test('search, filter and place in the list survive opening a workout beyond the 
   }).toPass({ timeout: 15_000 });
   await expect(rows.last()).toHaveAttribute('href', '/workouts/match-60');
 
+  // Only the list scrolls: at its end the page itself has nowhere to go, so the header stays.
+  const pageOffset = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return window.scrollY;
+  });
+  expect(pageOffset).toBe(0);
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeInViewport({ ratio: 1 });
+
   const target = page.locator('a[href="/workouts/match-45"]');
   await target.scrollIntoViewIfNeeded();
   await expect(target).toBeInViewport({ ratio: 1 });

@@ -6,10 +6,10 @@ import { in2026 } from '@/test/finishedWorkouts'
 import {
   formatSets,
   historyByExerciseFrom,
-  recentRecords,
   weeklyLevel,
   weeklyVolume,
   workoutsPerWeek,
+  recentRecords,
   type WeeksWindow,
 } from '@/workouts/analytics'
 import { primaryMusclesOf } from '@/workouts/summary'

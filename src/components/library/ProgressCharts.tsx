@@ -33,7 +33,7 @@ export function setText(set: SetRecord, unit: Unit): string {
   return `${weight.value}${weight.unit ? ` ${weight.unit}` : ''} × ${set.reps}`
 }
 
-const axisTick = { fontSize: 12, fill: 'var(--muted-foreground)' }
+export const axisTick = { fontSize: 12, fill: 'var(--muted-foreground)' }
 
 /** A y domain padded around the data, never below zero. */
 const pad = (lo: number, hi: number, min: number): [number, number] => {
@@ -43,7 +43,7 @@ const pad = (lo: number, hi: number, min: number): [number, number] => {
 
 const paddedDomain = ([lo, hi]: readonly [number, number]) => pad(lo, hi, 1)
 
-const tipBox = 'rounded-lg border border-border bg-popover px-3 py-2 text-sm tabular-nums shadow-md'
+export const tipBox = 'rounded-lg border border-border bg-popover px-3 py-2 text-sm tabular-nums shadow-md'
 
 type ChartPoint = { label: string; weight: number; reps: number; session: SessionTopSet }
 

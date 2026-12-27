@@ -1,4 +1,4 @@
-import { useId, type SVGProps } from 'react'
+import { Fragment, useId, type ReactElement, type ReactNode, type SVGProps } from 'react'
 import { BODY, DELT_CLIPS, type BodyPart } from './bodyPaths'
 import type { BodyHalf, BodyView } from './muscleGroups'
 import type { Muscle } from '@/exercises/types'
@@ -50,18 +50,24 @@ export function BodyRegions({
   view,
   crop,
   muscleProps,
+  wrapMuscle,
 }: {
   view: BodyView
   crop?: BodyHalf
   /** Props for a muscle's <g>: its fill and data attributes. */
   muscleProps: (muscle: Muscle) => SVGProps<SVGGElement>
+  /** Puts something around a muscle's <g>, such as a link. */
+  wrapMuscle?: (muscle: Muscle, group: ReactElement) => ReactNode
 }) {
   const clipId = useDeltClipId()
-  const muscleGroup = (muscle: Muscle, d: string[], clipPath?: string) => (
-    <g key={muscle} data-muscle={muscle} clipPath={clipPath} {...muscleProps(muscle)}>
-      {paths(d)}
-    </g>
-  )
+  const muscleGroup = (muscle: Muscle, d: string[], clipPath?: string) => {
+    const group = (
+      <g key={muscle} data-muscle={muscle} clipPath={clipPath} {...muscleProps(muscle)}>
+        {paths(d)}
+      </g>
+    )
+    return wrapMuscle ? <Fragment key={muscle}>{wrapMuscle(muscle, group)}</Fragment> : group
+  }
 
   return (
     <>

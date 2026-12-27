@@ -1,17 +1,22 @@
+import { Link } from 'react-router-dom'
 import { BODY } from '@/components/library/bodyPaths'
 import { BodyRegions, CompactBodyRegions } from '@/components/library/BodyRegions'
-import { ALL_MUSCLES, type BodyView } from '@/components/library/muscleGroups'
+import { ALL_MUSCLES, MUSCLE_VIEW, type BodyView } from '@/components/library/muscleGroups'
 import { cn } from '@/lib/utils'
 import type { Muscle } from '@/exercises/types'
+import { sentenceCase } from '@/workouts/analytics'
 import { heatLevels, type HeatStep, type MuscleLevels } from '@/workouts/summary'
 
 /**
  * Front and back body heat map (design-system 14). Each muscle is filled at the
- * level the caller gives it: --heat-0 (none) through --heat-3. Decorative: the
- * caller carries the exact numbers as text.
+ * level the caller gives it: --heat-0 (none) through --heat-3. Decorative unless
+ * `linkOf` is given: the caller carries the exact numbers as text.
  */
 
 export type SetsByMuscle = Partial<Record<Muscle, number>>
+
+/** Where a muscle's region leads, and what the link is called. */
+export type MuscleLink = { to: string; label: string }
 
 const viewBoxOf = (view: BodyView) => `${BODY[view].x + 44} 90 640 1266`
 
@@ -19,20 +24,41 @@ function Figure({
   view,
   levels,
   className,
+  linkOf,
 }: {
   view: BodyView
   levels: MuscleLevels
   className?: string
+  linkOf?: (muscle: Muscle) => MuscleLink
 }) {
   return (
     <svg
       viewBox={viewBoxOf(view)}
-      aria-hidden="true"
+      aria-hidden={linkOf ? undefined : true}
       focusable="false"
       className={cn('block w-auto', className)}
     >
       <BodyRegions
         view={view}
+        wrapMuscle={
+          linkOf &&
+          ((muscle, group) => {
+            const { to, label } = linkOf(muscle)
+            // A muscle drawn in both views is named once, in its own view.
+            const named = MUSCLE_VIEW[muscle] === view
+            return (
+              <Link
+                to={to}
+                aria-label={named ? label : undefined}
+                aria-hidden={named ? undefined : true}
+                tabIndex={named ? undefined : -1}
+                className="outline-none focus-visible:[&>g]:stroke-foreground focus-visible:[&>g]:stroke-2 focus-visible:[&_path]:[vector-effect:non-scaling-stroke]"
+              >
+                {group}
+              </Link>
+            )
+          })
+        }
         muscleProps={(muscle) => {
           const step = levels[muscle] ?? 0
           return { style: { fill: `var(--heat-${step})` }, 'data-heat': step }
@@ -47,8 +73,11 @@ export function MuscleMap({
   showViewLabels = false,
   figureClassName = 'h-[260px]',
   className,
+  linkOf,
 }: {
   levels: MuscleLevels
+  /** Makes every muscle region a link. */
+  linkOf?: (muscle: Muscle) => MuscleLink
   /** "Front" / "Back" captions under the figures. */
   showViewLabels?: boolean
   /** Height of each figure; the width follows the viewBox. */
@@ -60,10 +89,14 @@ export function MuscleMap({
     { label: 'Back', view: 'back' },
   ]
   return (
-    <div className={cn('grid grid-cols-2 justify-items-center gap-1', className)}>
+    <div
+      role={linkOf ? 'group' : undefined}
+      aria-label={linkOf ? 'Body map' : undefined}
+      className={cn('grid grid-cols-2 justify-items-center gap-1', className)}
+    >
       {views.map(({ label, view }) => (
         <div key={view} className="flex flex-col items-center">
-          <Figure view={view} levels={levels} className={figureClassName} />
+          <Figure view={view} levels={levels} className={figureClassName} linkOf={linkOf} />
           {showViewLabels && (
             <span className="mt-0.5 text-center text-xs text-muted-foreground">{label}</span>
           )}
@@ -73,14 +106,16 @@ export function MuscleMap({
   )
 }
 
-const LEGEND: { step: HeatStep; label: string }[] = [
-  { step: 1, label: '1–3 sets' },
-  { step: 2, label: '4–6' },
-  { step: 3, label: '7+' },
-]
+const STEPS = [1, 2, 3] as const satisfies readonly HeatStep[]
 
-/** Three swatches naming the heat steps (summary page only). */
-export function MuscleLegend({ className }: { className?: string }) {
+/** Three swatches naming the heat steps; the default labels are one workout's. */
+export function MuscleLegend({
+  labels = ['1–3 sets', '4–6', '7+'],
+  className,
+}: {
+  labels?: [string, string, string]
+  className?: string
+}) {
   return (
     <ul
       className={cn(
@@ -88,21 +123,19 @@ export function MuscleLegend({ className }: { className?: string }) {
         className,
       )}
     >
-      {LEGEND.map(({ step, label }) => (
+      {STEPS.map((step) => (
         <li key={step} className="flex items-center gap-[5px]">
           <i
             aria-hidden="true"
             className="size-3 rounded-[3px]"
             style={{ background: `var(--heat-${step})` }}
           />
-          {label}
+          {labels[step - 1]}
         </li>
       ))}
     </ul>
   )
 }
-
-const sentenceCase = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 
 /** Muscles worked, most sets first (ties in ALL_MUSCLES order). */
 function workedMuscles(setsByMuscle: SetsByMuscle): { muscle: Muscle; sets: number }[] {

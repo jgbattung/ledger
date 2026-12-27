@@ -366,16 +366,11 @@ export const workouts = {
   },
 
   /**
-   * Counted sets of every exercise, grouped per exercise, for the Levels
-   * records list. Same definition of a counted set as `historyForExercise`.
-   * Each group's entries are newest first; groups are ordered by the most
-   * recently finished workout that trained them.
+   * Counted history of the given exercises only, grouped per exercise. Same
+   * definition of a counted set as `historyForExercise`. Each group's entries
+   * are newest first; groups are ordered by the most recently finished workout
+   * that trained them.
    */
-  async historyByExercise(): Promise<ExerciseHistoryByExercise[]> {
-    return groupByExercise(await loadCounted(() => true))
-  },
-
-  /** Counted history of the given exercises only, grouped like historyByExercise. */
   async historyForExercises(refs: ExerciseRef[]): Promise<ExerciseHistoryByExercise[]> {
     const keys = new Set(refs.map(exerciseKey))
     return groupByExercise(await loadCounted((ref) => keys.has(exerciseKey(ref))))

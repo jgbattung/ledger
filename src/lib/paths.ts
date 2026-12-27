@@ -1,3 +1,16 @@
+import type { Muscle } from '@/exercises/types'
+import type { WeeksWindow } from '@/workouts/analytics'
+
+/** 4 weeks is the default and has no parameter. */
+const weeksQuery = (weeks: WeeksWindow) => (weeks === 4 ? '' : `?weeks=${weeks}`)
+
+/** Levels with its weekly window (LG-068). */
+export const levelsPath = (weeks: WeeksWindow) => `/levels${weeksQuery(weeks)}`
+
+/** One muscle's weekly volume (LG-068); spaces in its name become hyphens. */
+export const musclePath = (muscle: Muscle, weeks: WeeksWindow) =>
+  `/levels/muscles/${muscle.replaceAll(' ', '-')}${weeksQuery(weeks)}`
+
 /** The workout summary page (LG-014). */
 export const workoutPath = (id: string) => `/workouts/${id}`
 

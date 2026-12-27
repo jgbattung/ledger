@@ -1,7 +1,5 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
-import { workouts } from '@/db/repos'
 import type { ExerciseHistoryByExercise } from '@/db/repos'
 import type { ExerciseRef, Unit } from '@/db/types'
 import { getExerciseById } from '@/exercises/catalog'
@@ -51,36 +49,12 @@ function ExerciseRow({ group, unit }: { group: ExerciseHistoryByExercise; unit: 
 }
 
 /** Every trained exercise, most recently trained first; a row opens its Progress tab (LG-026; design-system 18). */
-export function RecordsList() {
-  const [groups, setGroups] = useState<ExerciseHistoryByExercise[] | null>(null)
+export function RecordsList({ groups }: { groups: ExerciseHistoryByExercise[] }) {
   const unit = useUnit()
-
-  useEffect(() => {
-    let cancelled = false
-    void workouts.historyByExercise().then((loaded) => {
-      if (!cancelled) setGroups(loaded)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  if (groups === null) return null
-
-  if (groups.length === 0) {
-    return (
-      <div className="pt-16 text-center">
-        <p className="text-lg font-semibold">No exercises yet</p>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Finish a workout and your progress shows up here.
-        </p>
-      </div>
-    )
-  }
 
   return (
     <section>
-      <h2 className="pt-6 pb-1.5 text-lg font-semibold">
+      <h2 className="pt-7 pb-2 text-lg font-semibold">
         Exercises
         <span className="ml-2 text-[13px] font-normal text-muted-foreground">most recently trained first</span>
       </h2>

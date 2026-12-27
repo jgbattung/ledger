@@ -7,11 +7,16 @@ import {
 } from 'date-fns'
 import { ALL_MUSCLES } from '@/components/library/muscleGroups'
 import type { ExerciseHistoryByExercise, WorkoutSession } from '@/db/repos'
-import type { ExerciseRef, WeekStart, Workout } from '@/db/types'
+import type { ExerciseRef, Set as SetRecord, WeekStart, Workout } from '@/db/types'
 import { refKey } from '@/exercises/listing'
 import type { Muscle } from '@/exercises/types'
 import { isCountedSet } from '@/workouts/model'
-import { workoutRecords, type NewRecord } from '@/workouts/records'
+import {
+  addToRecords,
+  compareRecords,
+  type ExerciseRecords,
+  type NewRecord,
+} from '@/workouts/records'
 import type { HeatStep } from '@/workouts/summary'
 
 /**
@@ -52,24 +57,37 @@ export type RecentRecord = { exerciseRef: ExerciseRef; record: NewRecord; workou
 /**
  * The latest `limit` records, newest workout first and each workout's in the
  * summary's order. A set that is both the heaviest and a rep max is listed once,
- * as the heaviest. `sessions` are oldest first.
+ * as the heaviest. `sessions` are oldest first, and are gone through once,
+ * comparing each workout with the bests so far.
  */
 export function recentRecords(sessions: WorkoutSession[], limit: number): RecentRecord[] {
-  const histories = new Map(
-    historyByExerciseFrom(sessions).map((group) => [refKey(group.exerciseRef), group.history]),
-  )
-  const found: RecentRecord[] = []
-  // Stops at the limit, so older workouts are not compared.
-  for (let i = sessions.length - 1; i >= 0 && found.length < limit; i--) {
-    for (const { exerciseRef, records } of workoutRecords(sessions[i], histories)) {
+  const bests = new Map<string, ExerciseRecords | null>()
+  const found: RecentRecord[][] = []
+  for (const { workout, exercises } of sessions) {
+    // Each exercise once, in workout order, with the sets of all its entries.
+    const today = new Map<string, { exerciseRef: ExerciseRef; sets: SetRecord[] }>()
+    for (const { exercise, sets } of exercises) {
+      const key = refKey(exercise.exerciseRef)
+      const logged = today.get(key)
+      if (logged) logged.sets = logged.sets.concat(sets)
+      else today.set(key, { exerciseRef: exercise.exerciseRef, sets })
+    }
+
+    const made: RecentRecord[] = []
+    for (const [key, { exerciseRef, sets }] of today) {
+      const before = bests.get(key) ?? null
+      const entry = { workout, sets }
+      const records = compareRecords(before, addToRecords(null, entry))
       const heaviest = records.find((record) => record.kind === 'heaviest')?.current.set.id
       for (const record of records) {
         if (record.kind === 'repMax' && record.current.set.id === heaviest) continue
-        found.push({ exerciseRef, record, workout: sessions[i].workout })
+        made.push({ exerciseRef, record, workout })
       }
+      bests.set(key, addToRecords(before, entry))
     }
+    found.push(made)
   }
-  return found.slice(0, limit)
+  return found.reverse().flat().slice(0, limit)
 }
 
 /** The window of the weekly averages, in complete weeks. */

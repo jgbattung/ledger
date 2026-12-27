@@ -46,6 +46,7 @@ export function UpNextCard({
   starting,
   ongoing,
   ongoingDayId,
+  short,
 }: {
   tree: ProgramTree
   onCompleteRestDay: (dayId: string) => void
@@ -54,6 +55,8 @@ export function UpNextCard({
   starting?: boolean
   ongoing?: boolean
   ongoingDayId?: string | null
+  /** Only the label, the day and the counts line, as Customize shows it. */
+  short?: boolean
 }) {
   const { name, days } = programTreeToDraft(tree)
   const completed = tree.program.completedDayIds ?? []
@@ -78,7 +81,7 @@ export function UpNextCard({
       aria-label={showingOngoing ? 'Ongoing' : 'Up next'}
       className="mt-6 overflow-hidden rounded-lg border border-border bg-card"
     >
-      <div className="px-3.5 pt-3.5">
+      <div className={cn('px-3.5 pt-3.5', short && 'pb-3.5')}>
         <p className="flex items-baseline gap-1.5 text-xs font-medium text-muted-foreground">
           <span>{showingOngoing ? 'Ongoing' : 'Up next'}</span>
           <span aria-hidden="true">·</span>
@@ -94,72 +97,76 @@ export function UpNextCard({
         </p>
       </div>
 
-      <div
-        role="img"
-        aria-label={`Day ${nextIndex + 1} of ${days.length}: ${doneCount} done`}
-        className="px-3.5 pt-3.5 pb-3.5"
-      >
-        <div className="grid gap-1" style={columns} aria-hidden="true">
-          {days.map((d, i) => (
-            <span
-              key={d.id}
-              data-state={states[i]}
-              data-rest={isRestDay(d) ? 'true' : undefined}
-              className={cn(
-                'h-1.5 rounded-full',
-                isRestDay(d)
-                  ? cn('border border-dashed bg-transparent', SEGMENT_DASH[states[i]])
-                  : SEGMENT_FILL[states[i]],
-              )}
-            />
-          ))}
-        </div>
-        <div className="mt-1.5 grid gap-1" style={columns} aria-hidden="true">
-          {days.map((d, i) => (
-            <span
-              key={d.id}
-              data-state={states[i]}
-              className={cn(
-                'truncate text-[11px] text-muted-foreground',
-                states[i] === 'next' && 'font-semibold text-foreground',
-              )}
-            >
-              {d.name}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {rest ? (
-        <div className="border-t border-border px-3.5">
-          <Checkbox
-            size="block"
-            checked={false}
-            label="Mark rest day done"
-            disabled={saving}
-            description={`Moves you on to ${afterName}`}
-            onCheckedChange={() => onCompleteRestDay(day.id)}
-          />
-        </div>
-      ) : (
+      {short ? null : (
         <>
-          {/* Padding lives on the wrapper: padding inside the clamp box would show a partial third line. */}
-          <div className={cn('px-3.5', ongoing ? 'pb-3.5' : 'pb-3')}>
-            <p className="line-clamp-2 text-sm text-muted-foreground">
-              {day.exercises.map((exercise) => exerciseName(exercise.exerciseRef)).join(', ')}
-            </p>
-          </div>
-          {ongoing ? null : (
-            <div className="px-3.5 pb-3.5">
-              <button
-                type="button"
-                disabled={starting}
-                onClick={() => onStart(day.id)}
-                className="flex h-touch-primary w-full items-center justify-center rounded-lg bg-foreground text-base font-medium text-background outline-none transition-colors hover:bg-foreground/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none"
-              >
-                Start workout
-              </button>
+          <div
+            role="img"
+            aria-label={`Day ${nextIndex + 1} of ${days.length}: ${doneCount} done`}
+            className="px-3.5 pt-3.5 pb-3.5"
+          >
+            <div className="grid gap-1" style={columns} aria-hidden="true">
+              {days.map((d, i) => (
+                <span
+                  key={d.id}
+                  data-state={states[i]}
+                  data-rest={isRestDay(d) ? 'true' : undefined}
+                  className={cn(
+                    'h-1.5 rounded-full',
+                    isRestDay(d)
+                      ? cn('border border-dashed bg-transparent', SEGMENT_DASH[states[i]])
+                      : SEGMENT_FILL[states[i]],
+                  )}
+                />
+              ))}
             </div>
+            <div className="mt-1.5 grid gap-1" style={columns} aria-hidden="true">
+              {days.map((d, i) => (
+                <span
+                  key={d.id}
+                  data-state={states[i]}
+                  className={cn(
+                    'truncate text-[11px] text-muted-foreground',
+                    states[i] === 'next' && 'font-semibold text-foreground',
+                  )}
+                >
+                  {d.name}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {rest ? (
+            <div className="border-t border-border px-3.5">
+              <Checkbox
+                size="block"
+                checked={false}
+                label="Mark rest day done"
+                disabled={saving}
+                description={`Moves you on to ${afterName}`}
+                onCheckedChange={() => onCompleteRestDay(day.id)}
+              />
+            </div>
+          ) : (
+            <>
+              {/* Padding lives on the wrapper: padding inside the clamp box would show a partial third line. */}
+              <div className={cn('px-3.5', ongoing ? 'pb-3.5' : 'pb-3')}>
+                <p className="line-clamp-2 text-sm text-muted-foreground">
+                  {day.exercises.map((exercise) => exerciseName(exercise.exerciseRef)).join(', ')}
+                </p>
+              </div>
+              {ongoing ? null : (
+                <div className="px-3.5 pb-3.5">
+                  <button
+                    type="button"
+                    disabled={starting}
+                    onClick={() => onStart(day.id)}
+                    className="flex h-touch-primary w-full items-center justify-center rounded-lg bg-foreground text-base font-medium text-background outline-none transition-colors hover:bg-foreground/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none"
+                  >
+                    Start workout
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </>
       )}

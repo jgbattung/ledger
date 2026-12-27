@@ -17,7 +17,8 @@ type ConfirmSheetProps = {
   description: string
   confirmLabel: string
   cancelLabel: string
-  tone: 'destructive' | 'neutral'
+  /** `quiet`: a secondary confirm over a plain cancel, for what is easily redone. */
+  tone: 'destructive' | 'neutral' | 'quiet'
   onConfirm: () => void
   /** Extra content between the description and the buttons; scrolls if tall. */
   children?: ReactNode
@@ -72,7 +73,9 @@ export function ConfirmSheet({
                 ? 'bg-muted text-muted-foreground disabled:opacity-100'
                 : tone === 'destructive'
                   ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:border dark:border-destructive/40 dark:bg-destructive/15 dark:text-destructive-tint-foreground dark:hover:bg-destructive/25'
-                  : 'bg-primary text-primary-foreground hover:bg-primary/90',
+                  : tone === 'quiet'
+                    ? 'bg-secondary text-secondary-foreground hover:bg-accent'
+                    : 'bg-primary text-primary-foreground hover:bg-primary/90',
             )}
           >
             {confirmLabel}
@@ -82,7 +85,12 @@ export function ConfirmSheet({
             ref={cancelRef}
             onClick={() => onOpenChange(false)}
             disabled={pending}
-            className={cn(BUTTON, 'bg-secondary text-secondary-foreground hover:bg-accent')}
+            className={cn(
+              BUTTON,
+              tone === 'quiet'
+                ? 'text-muted-foreground hover:bg-accent'
+                : 'bg-secondary text-secondary-foreground hover:bg-accent',
+            )}
           >
             {cancelLabel}
           </button>

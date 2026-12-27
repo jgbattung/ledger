@@ -29,3 +29,9 @@ export const programCompletePath = (id: string) => `/programs/${id}/complete`
 
 /** Every finished workout (LG-065), opened from the Workout tab. */
 export const historyPath = '/history'
+
+/** The Dashboard in Customize mode (LG-072). */
+export const customizePath = '/?customize=1'
+
+/** Picks the exercise of the Dashboard's exercise widget (LG-072). */
+export const widgetExercisePath = '/dashboard/exercise'

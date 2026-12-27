@@ -1,5 +1,6 @@
-import type { ExerciseHistoryEntry } from '@/db/repos'
-import type { Set as SetRecord, Unit, Workout } from '@/db/types'
+import type { ExerciseHistoryEntry, WorkoutSession } from '@/db/repos'
+import type { ExerciseRef, Set as SetRecord, Unit, Workout } from '@/db/types'
+import { refKey } from '@/exercises/listing'
 import { e1rm } from '@/workouts/e1rm'
 import { isCountedSet } from '@/workouts/model'
 import { format, isSameYear } from 'date-fns'
@@ -176,4 +177,23 @@ export function newRecords(workout: Workout, history: ExerciseHistoryEntry[]): N
   const repMaxes = [...bySet.values()].sort((a, b) => a.reps - b.reps)
   for (const row of repMaxes) records.push({ kind: 'repMax', ...row })
   return records
+}
+
+export type ExerciseNewRecords = { exerciseRef: ExerciseRef; records: NewRecord[] }
+
+/**
+ * The records of one workout per exercise, in workout order, from histories
+ * keyed by `refKey`; an exercise without records is left out.
+ */
+export function workoutRecords(
+  { workout, exercises }: WorkoutSession,
+  histories: Map<string, ExerciseHistoryEntry[]>,
+): ExerciseNewRecords[] {
+  const refs = new Map(exercises.map(({ exercise }) => [refKey(exercise.exerciseRef), exercise.exerciseRef]))
+  const groups: ExerciseNewRecords[] = []
+  for (const [key, exerciseRef] of refs) {
+    const records = newRecords(workout, histories.get(key) ?? [])
+    if (records.length > 0) groups.push({ exerciseRef, records })
+  }
+  return groups
 }

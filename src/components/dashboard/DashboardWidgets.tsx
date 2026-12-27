@@ -4,10 +4,14 @@ import { ChevronRight } from 'lucide-react'
 import { ThisWeekLine } from '@/components/levels/Consistency'
 import { WeeklySetsChart } from '@/components/levels/WeeklySetsChart'
 import { YearGrid } from '@/components/levels/YearGrid'
+import { setText } from '@/components/library/ProgressCharts'
 import type { WorkoutSession } from '@/db/repos'
 import type { WeekStart } from '@/db/types'
-import { levelsPath } from '@/lib/paths'
-import { weeklyVolume, workoutDays, workoutsPerWeek } from '@/workouts/analytics'
+import { levelsPath, workoutPath } from '@/lib/paths'
+import { exerciseName } from '@/programs/model'
+import { useUnit } from '@/settings/SettingsProvider'
+import { recentRecords, weeklyVolume, workoutDays, workoutsPerWeek } from '@/workouts/analytics'
+import { formatRecordDate } from '@/workouts/records'
 import { primaryMusclesOf } from '@/workouts/summary'
 
 type WidgetProps = {
@@ -91,12 +95,52 @@ function VolumeWidget({ sessions, now, weekStartsOn }: WidgetProps) {
   )
 }
 
+function RecordsWidget({ sessions }: WidgetProps) {
+  const unit = useUnit()
+  const rows = useMemo(() => recentRecords(sessions, 3), [sessions])
+
+  return (
+    <Widget title="Recent records" to={levelsPath(4, 'exercises')}>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Beat a previous best and it shows up here.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {rows.map(({ exerciseRef, record, workout }) => (
+            <li key={`${record.kind}:${record.current.set.id}`}>
+              <Link
+                to={workoutPath(workout.id)}
+                className="flex items-center justify-between gap-3 py-[9px] tabular-nums outline-none hover:bg-foreground/[0.03] focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px] font-medium">
+                    {exerciseName(exerciseRef)}
+                  </span>
+                  <span className="block text-[13px] text-muted-foreground">
+                    {record.kind === 'heaviest'
+                      ? 'Heaviest'
+                      : `Best for ${record.reps} ${record.reps === 1 ? 'rep' : 'reps'}`}{' '}
+                    · {formatRecordDate(workout.startedAt)}
+                  </span>
+                </span>
+                <span className="text-[15px] font-semibold whitespace-nowrap">
+                  {setText(record.current.set, unit)}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Widget>
+  )
+}
+
 /** The default widgets below today's card, all from one read of the history (LG-071). */
 export function DashboardWidgets(props: WidgetProps) {
   return (
     <>
       <ConsistencyWidget {...props} />
       <VolumeWidget {...props} />
+      <RecordsWidget {...props} />
     </>
   )
 }

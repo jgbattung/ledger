@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react'
 import { workouts } from '@/db/repos'
 import type { WorkoutSession } from '@/db/repos'
-import type { ExerciseRef } from '@/db/types'
 import { refKey } from '@/exercises/listing'
-import { newRecords, type NewRecord } from '@/workouts/records'
-
-export type ExerciseNewRecords = { exerciseRef: ExerciseRef; records: NewRecord[] }
+import { workoutRecords, type ExerciseNewRecords } from '@/workouts/records'
 
 /**
  * REC-3: the records a workout set, per exercise in workout order, derived on
@@ -21,19 +18,11 @@ export function useWorkoutRecords(session: WorkoutSession | null): ExerciseNewRe
       return
     }
     let cancelled = false
-    const refs = new Map<string, ExerciseRef>()
-    for (const { exercise } of session.exercises) {
-      if (!refs.has(refKey(exercise.exerciseRef))) refs.set(refKey(exercise.exerciseRef), exercise.exerciseRef)
-    }
-    void workouts.historyForExercises([...refs.values()]).then((groups) => {
+    const refs = session.exercises.map(({ exercise }) => exercise.exerciseRef)
+    void workouts.historyForExercises(refs).then((groups) => {
       if (cancelled) return
       const historyByKey = new Map(groups.map((group) => [refKey(group.exerciseRef), group.history]))
-      const withRecords: ExerciseNewRecords[] = []
-      for (const [key, exerciseRef] of refs) {
-        const records = newRecords(session.workout, historyByKey.get(key) ?? [])
-        if (records.length > 0) withRecords.push({ exerciseRef, records })
-      }
-      setResult({ session, groups: withRecords })
+      setResult({ session, groups: workoutRecords(session, historyByKey) })
     })
     return () => {
       cancelled = true

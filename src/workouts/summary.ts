@@ -3,7 +3,7 @@ import type { WorkoutSession } from '@/db/repos'
 import { getExerciseById } from '@/exercises/catalog'
 import type { Muscle } from '@/exercises/types'
 import { getCustomExercise } from '@/stores/customExerciseStore'
-import { formatReps, fromUnilateral, workoutElapsedMs } from '@/workouts/model'
+import { formatReps, fromUnilateral, isCountedSet, workoutElapsedMs } from '@/workouts/model'
 import { formatWeight, toDisplay } from '@/workouts/units'
 
 export type WorkoutSummary = {
@@ -39,7 +39,7 @@ export function summarizeWorkout(
   const setsByMuscle: Partial<Record<Muscle, number>> = {}
 
   for (const { exercise, sets } of session.exercises) {
-    const counted = sets.filter((set) => set.type === 'working' && set.completedAt != null)
+    const counted = sets.filter(isCountedSet)
     if (counted.length === 0) continue
     workingSets += counted.length
     for (const set of counted) volumeKg += set.weight * set.reps
@@ -103,7 +103,7 @@ export type SetRuns = {
  * set's stored aggregate and get the "L/R " prefix. No unit.
  */
 export function formatSetRuns(sets: SetRecord[], unit: Unit): SetRuns {
-  const counted = sets.filter((set) => set.type === 'working' && set.completedAt != null)
+  const counted = sets.filter(isCountedSet)
   const result: SetRuns = { runs: [] }
   if (counted.some((set) => set.unilateral)) result.prefix = 'L/R '
   for (const original of counted) {

@@ -13,6 +13,7 @@ import { AppShell, ChromelessShell } from '@/routes/AppShell'
 import { DashboardPage } from '@/routes/DashboardPage'
 import { WorkoutPage } from '@/routes/WorkoutPage'
 import { LevelsPage } from '@/routes/LevelsPage'
+import { HistoryPage } from '@/routes/HistoryPage'
 import { MorePage } from '@/routes/MorePage'
 import { LibraryPage } from '@/routes/LibraryPage'
 import { SettingsPage } from '@/routes/SettingsPage'
@@ -56,6 +57,7 @@ function createAppRouter() {
           <Route path="programs/:programId/exercises" element={<ExercisePickerPage />} />
           <Route path="programs/:programId/days/:dayId" element={<DayPage />} />
           <Route path="programs/:programId/complete" element={<ProgramCompletePage />} />
+          <Route path="history" element={<HistoryPage />} />
           <Route path="session" element={<SessionPage />} />
           <Route path="session/swap/:workoutExerciseId" element={<SwapPickerPage />} />
           <Route path="session/add" element={<SessionAddPickerPage />} />

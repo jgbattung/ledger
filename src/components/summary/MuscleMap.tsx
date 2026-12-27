@@ -1,9 +1,9 @@
 import { BODY } from '@/components/library/bodyPaths'
-import { BodyRegions } from '@/components/library/BodyRegions'
+import { BodyRegions, CompactBodyRegions } from '@/components/library/BodyRegions'
 import { ALL_MUSCLES, type BodyView } from '@/components/library/muscleGroups'
 import { cn } from '@/lib/utils'
 import type { Muscle } from '@/exercises/types'
-import type { HeatStep, MuscleLevels } from '@/workouts/summary'
+import { heatLevels, type HeatStep, type MuscleLevels } from '@/workouts/summary'
 
 /**
  * Front and back body heat map (design-system 14). Each muscle is filled at the
@@ -12,6 +12,8 @@ import type { HeatStep, MuscleLevels } from '@/workouts/summary'
  */
 
 export type SetsByMuscle = Partial<Record<Muscle, number>>
+
+const viewBoxOf = (view: BodyView) => `${BODY[view].x + 44} 90 640 1266`
 
 function Figure({
   view,
@@ -24,7 +26,7 @@ function Figure({
 }) {
   return (
     <svg
-      viewBox={`${BODY[view].x + 44} 90 640 1266`}
+      viewBox={viewBoxOf(view)}
       aria-hidden="true"
       focusable="false"
       className={cn('block w-auto', className)}
@@ -130,5 +132,33 @@ export function WorkedMuscles({
         </span>
       ))}
     </p>
+  )
+}
+
+/** The row-sized map of the History list: both views, and the counts for screen readers. */
+export function MiniMuscleMap({ setsByMuscle }: { setsByMuscle: SetsByMuscle }) {
+  const levels = heatLevels(setsByMuscle)
+  const worked = workedMuscles(setsByMuscle)
+  return (
+    // `relative` keeps the absolutely positioned `sr-only` text inside the scrolling list.
+    <span className="relative flex gap-0.5">
+      {(['front', 'back'] as const).map((view) => (
+        <svg
+          key={view}
+          viewBox={viewBoxOf(view)}
+          aria-hidden="true"
+          focusable="false"
+          className="block h-[62px] w-auto"
+        >
+          <CompactBodyRegions view={view} levels={levels} />
+        </svg>
+      ))}
+      {worked.length > 0 && (
+        <span className="sr-only">
+          Muscles:{' '}
+          {worked.map(({ muscle, sets }) => `${sentenceCase(muscle)} ${sets}`).join(', ')}
+        </span>
+      )}
+    </span>
   )
 }

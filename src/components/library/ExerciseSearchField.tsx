@@ -4,10 +4,17 @@ import { cn } from '@/lib/utils'
 type ExerciseSearchFieldProps = {
   value: string
   onChange: (value: string) => void
+  label?: string
+  placeholder?: string
 }
 
-/** Full-width live search field for the library list (LIB-2). */
-export function ExerciseSearchField({ value, onChange }: ExerciseSearchFieldProps) {
+/** Full-width live search field for the library list (LIB-2) and History. */
+export function ExerciseSearchField({
+  value,
+  onChange,
+  label = 'Search exercises',
+  placeholder = 'Search exercises',
+}: ExerciseSearchFieldProps) {
   return (
     <div className="relative flex items-center">
       <Search
@@ -16,8 +23,8 @@ export function ExerciseSearchField({ value, onChange }: ExerciseSearchFieldProp
       />
       <input
         type="search"
-        aria-label="Search exercises"
-        placeholder="Search exercises"
+        aria-label={label}
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className={cn(

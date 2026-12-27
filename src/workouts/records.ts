@@ -1,6 +1,7 @@
 import type { ExerciseHistoryEntry } from '@/db/repos'
 import type { Set as SetRecord, Unit, Workout } from '@/db/types'
 import { e1rm } from '@/workouts/e1rm'
+import { isCountedSet } from '@/workouts/model'
 import { format, isSameYear } from 'date-fns'
 import { formatWeight, unitLabel } from '@/workouts/units'
 
@@ -31,8 +32,7 @@ export function computeRecords(history: ExerciseHistoryEntry[]): ExerciseRecords
   const sources: RecordSource[] = []
   for (const { workout, sets } of history) {
     for (const set of sets) {
-      if (set.type !== 'working' || set.completedAt == null || set.deletedAt != null) continue
-      if (set.reps < 1) continue
+      if (!isCountedSet(set) || set.reps < 1) continue
       sources.push({ set, workout })
     }
   }
@@ -76,8 +76,7 @@ export type SessionTopSet = {
   newBest: boolean
 }
 
-const isCounted = (set: SetRecord) =>
-  set.type === 'working' && set.completedAt != null && set.deletedAt == null && set.reps >= 1
+const isCounted = (set: SetRecord) => isCountedSet(set) && set.reps >= 1
 
 /**
  * One entry per session (workout), oldest first: the first working set of the

@@ -5,7 +5,7 @@ import { createRepo } from '@/db/repos/base'
 import { programs } from '@/db/repos/programs'
 import { markDirty } from '@/db/repos/syncState'
 import { planEdit, type WorkoutEditDraft } from '@/workouts/edit'
-import { BLANK_SET, prefillFor, toTargetsSnapshot } from '@/workouts/model'
+import { BLANK_SET, isCountedSet, prefillFor, toTargetsSnapshot } from '@/workouts/model'
 import { warmupCount, warmupSetFields } from '@/workouts/warmups'
 import type { ExerciseRef, Set as SetRecord, Workout, WorkoutExercise } from '@/db/types'
 
@@ -53,8 +53,7 @@ function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
 }
 
 /**
- * The one definition of a counted set: checked working sets (warm-ups never)
- * that are not soft-deleted, on non-deleted exercises of finished,
+ * Counted sets (`isCountedSet`) of non-deleted exercises in finished,
  * non-deleted workouts. Workouts come newest first; per workout, an
  * exercise that appears twice has its sets concatenated in exercise order.
  * Workouts where no matching exercise logged anything are skipped.
@@ -73,7 +72,7 @@ async function loadCounted(
     const byExercise = new Map<string, { exerciseRef: ExerciseRef; sets: SetRecord[] }>()
     for (const exercise of exercises) {
       const rows = (await db.sets.where('workoutExerciseId').equals(exercise.id).toArray())
-        .filter((set) => set.deletedAt == null && set.completedAt != null && set.type === 'working')
+        .filter(isCountedSet)
         .sort(byOrder)
       if (rows.length === 0) continue
       const key = `${exercise.exerciseRef.source}:${exercise.exerciseRef.exerciseId}`
@@ -300,7 +299,7 @@ export const workouts = {
       for (const exercise of exercises) {
         const rows = await db.sets.where('workoutExerciseId').equals(exercise.id).toArray()
         for (const set of rows) {
-          if (set.deletedAt != null || set.type !== 'working' || set.completedAt == null) continue
+          if (!isCountedSet(set)) continue
           stats.workingSets += 1
           stats.volumeKg += set.weight * set.reps
         }

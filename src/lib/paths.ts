@@ -12,3 +12,6 @@ export const workoutSharePath = (id: string) => `/workouts/${id}/share`
 
 /** The full-screen "program complete" page (LG-024). */
 export const programCompletePath = (id: string) => `/programs/${id}/complete`
+
+/** Every finished workout (LG-065), opened from the Workout tab. */
+export const historyPath = '/history'

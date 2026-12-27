@@ -17,6 +17,7 @@ import { COMPLETE, exercise, seedProgram, setAllUnilateral } from '@/workouts/te
 import { settings } from '@/db/repos/settings'
 import { summarizeWorkout } from '@/workouts/summary'
 import { computeRecords, newRecords, topSetProgression } from '@/workouts/records'
+import { historyByExerciseFrom } from '@/workouts/analytics'
 
 const ref = (exerciseId: string) => ({ source: 'db' as const, exerciseId })
 
@@ -861,7 +862,7 @@ describe('workouts.historyForExercise', () => {
     const oldRow = await finishedWorkout(programId, pullId, 6, 1000)
     const bench = await finishedWorkout(programId, pushId, 7, 2000)
     const recentRow = await finishedWorkout(programId, pullId, 8, 3000)
-    const groups = await workouts.historyByExercise()
+    const groups = historyByExerciseFrom(await workouts.finishedSessions())
     expect(groups.map(group => [group.exerciseRef, group.history.map(entry => entry.workout.id)])).toEqual([
       [ref('row'), [recentRow, oldRow]],
       [ref('bench'), [bench]],

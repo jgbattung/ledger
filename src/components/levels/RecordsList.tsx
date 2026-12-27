@@ -1,7 +1,5 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
-import { workouts } from '@/db/repos'
 import type { ExerciseHistoryByExercise } from '@/db/repos'
 import type { ExerciseRef, Unit } from '@/db/types'
 import { getExerciseById } from '@/exercises/catalog'
@@ -51,21 +49,8 @@ function ExerciseRow({ group, unit }: { group: ExerciseHistoryByExercise; unit: 
 }
 
 /** Every trained exercise, most recently trained first; a row opens its Progress tab (LG-026; design-system 18). */
-export function RecordsList() {
-  const [groups, setGroups] = useState<ExerciseHistoryByExercise[] | null>(null)
+export function RecordsList({ groups }: { groups: ExerciseHistoryByExercise[] }) {
   const unit = useUnit()
-
-  useEffect(() => {
-    let cancelled = false
-    void workouts.historyByExercise().then((loaded) => {
-      if (!cancelled) setGroups(loaded)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  if (groups === null) return null
 
   if (groups.length === 0) {
     return (

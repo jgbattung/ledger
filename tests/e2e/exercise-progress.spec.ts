@@ -3,14 +3,17 @@ import { dots, seedBenchSessions, type BenchSession } from './exercise-progress-
 
 // Only a real browser draws the plots, so printed values and taps are proven here.
 
-async function openChart(page: Page, mode: 'e1rm' | 'all', sessions: BenchSession[]) {
+const MODES = { e1rm: 'e1RM', all: 'All sets', volume: 'Volume' };
+
+async function openChart(page: Page, mode: keyof typeof MODES, sessions: BenchSession[]) {
   await page.goto('/workout');
   await page.getByRole('heading', { name: 'Workout', exact: true }).waitFor();
   await seedBenchSessions(page, sessions);
   await page.goto(`/exercises/db/barbell-bench-press?tab=progress&mode=${mode}`);
-  await expect(page.getByRole('radio', { name: mode === 'all' ? 'All sets' : 'e1RM' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: MODES[mode] })).toBeChecked();
   const plot = page.getByRole('tabpanel').getByRole('img');
   await plot.scrollIntoViewIfNeeded();
+  await expect(dots(plot).first()).toBeVisible();
   return plot;
 }
 
@@ -76,5 +79,54 @@ test('All sets shows the set of the dot nearest to the tap, even with a close ne
     await tap(page, x, left.y);
     await expect(shown).toBeVisible();
     await expect(hidden).toHaveCount(0);
+  }
+});
+
+test('a bodyweight exercise is plotted by reps in All sets and Volume', async ({ page }) => {
+  // By weight, both sessions would sit at 0 and the dots would be level.
+  const plot = await openChart(page, 'all', [
+    { day: 0, weight: 0, reps: 8 },
+    { day: 7, weight: 0, reps: 12 },
+  ]);
+  for (const mode of ['All sets', 'Volume']) {
+    await page.getByRole('radio', { name: mode }).click();
+    await expect(page.getByRole('radio', { name: mode })).toBeChecked();
+    await expect(plot).toHaveAccessibleName(/reps/);
+    await expect(dots(plot)).toHaveCount(2);
+    // Polled: the dots have no size until the chart is laid out.
+    await expect
+      .poll(() =>
+        dots(plot).evaluateAll((nodes) => {
+          const [eight, twelve] = nodes.map((node) => node.getBoundingClientRect()).sort((a, b) => a.x - b.x);
+          return eight.y - twelve.y;
+        }),
+      )
+      .toBeGreaterThan(40);
+  }
+});
+
+test('the value axis of each new chart is in pounds when the unit is lb', async ({ page }) => {
+  await page.goto('/more/settings');
+  const pounds = page.getByRole('radiogroup', { name: 'Units' }).getByRole('radio', { name: 'lb' });
+  await pounds.click();
+  await expect(pounds).toBeChecked();
+  const plot = await openChart(page, 'e1rm', [
+    { day: 0, weight: 100, reps: 5 },
+    { day: 7, weight: 110, reps: 5 },
+  ]);
+  // Lowest and highest value of each mode in lb. An axis in kg ends far below the lowest.
+  for (const [mode, low, high] of [
+    ['e1RM', 264.6, 291],
+    ['All sets', 220.5, 242.5],
+    ['Volume', 1102, 1213],
+  ] as const) {
+    await page.getByRole('radio', { name: mode }).click();
+    await expect(page.getByRole('radio', { name: mode })).toBeChecked();
+    const ends = async () => {
+      const labels = await plot.locator('.recharts-yAxis-tick-labels text').allTextContents();
+      const ticks = labels.map((label) => Number(label.replaceAll(',', '')));
+      return { bottomFits: Math.min(...ticks) <= low, topFits: Math.max(...ticks) >= high };
+    };
+    await expect.poll(ends).toEqual({ bottomFits: true, topFits: true });
   }
 });

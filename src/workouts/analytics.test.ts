@@ -8,6 +8,7 @@ import {
   historyByExerciseFrom,
   weeklyLevel,
   weeklyVolume,
+  workoutsPerWeek,
   type WeeksWindow,
 } from '@/workouts/analytics'
 import { primaryMusclesOf } from '@/workouts/summary'
@@ -145,6 +146,31 @@ describe('weeklyVolume', () => {
       Object.fromEntries(muscles.filter((row) => row.soFar > 0).map((row) => [row.muscle, row.soFar])),
     ).toEqual({ 'upper back': 2, lats: 2 })
   })
+})
+
+describe('workoutsPerWeek', () => {
+  // The last 52 complete weeks start on Monday 22 or Sunday 21 December 2025.
+  const in2025 = (month: number, day: number) => new Date(2025, month - 1, day, 18).getTime()
+  const sessions = [
+    in2025(6, 10),
+    in2025(12, 20),
+    in2025(12, 21),
+    in2025(12, 21) + 1,
+    in2025(12, 22),
+    in2026(12, 19),
+    in2026(12, 20),
+    in2026(12, 22),
+  ].map((startedAt) => session(startedAt, []))
+
+  it.each([
+    { weekStartsOn: 'mon' as const, thisWeek: 1, usual: 3 / 52 },
+    { weekStartsOn: 'sun' as const, thisWeek: 2, usual: 4 / 52 },
+  ])(
+    'matches a hand count of this week and the last 52 complete weeks, untrained ones included, with weeks starting on $weekStartsOn',
+    ({ weekStartsOn, thisWeek, usual }) => {
+      expect(workoutsPerWeek(sessions, { weekStartsOn, now: NOW })).toEqual({ thisWeek, usual })
+    },
+  )
 })
 
 describe('weeklyLevel', () => {

@@ -110,9 +110,23 @@ test('a tap on a day without a workout selects the nearest workout day of that y
     if ((page.viewportSize()?.width ?? 0) <= 400) await page.touchscreen.tap(...at);
     else await page.mouse.click(...at);
   };
+  const outlined = () =>
+    page.locator('[data-day]').evaluateAll((squares) =>
+      squares
+        .filter((square) => getComputedStyle(square).stroke !== 'none')
+        .map((square) => square.getAttribute('data-day')),
+    );
+  expect(await outlined()).toEqual([]);
   // 30 December 2025 is nearer, but it is not in the year shown.
   await tap('2026-01-01');
   await expect(rows).toHaveText([/Tue 10 Feb · 2 sets$/]);
+  expect(await outlined()).toEqual(['2026-02-10']);
+  // Another year drops the selection, there and on the way back.
+  await page.getByRole('button', { name: 'Previous year' }).click();
+  await expect(rows).toHaveText([/Tue 30 Dec · 1 set$/]);
+  await page.getByRole('button', { name: 'Next year' }).click();
+  await expect(rows).toHaveText([/Tue 22 Dec · 5 sets$/]);
+  expect(await outlined()).toEqual([]);
   await tap('2026-12-13');
   await expect(rows).toHaveText([/Tue 15 Dec · 4 sets$/]);
   await tap('2026-12-10');

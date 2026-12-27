@@ -19,19 +19,24 @@ function scrollParent(node: HTMLElement | null): HTMLElement | null {
  * scrolls, not the window, so the router's own scroll restoration does not
  * apply. The offset is recorded as it changes (the shell can already be torn
  * down by the time an unmount cleanup runs) and restored before first paint.
+ * A page whose list loads later passes `ready` false until it has rendered.
+ * An entry with nothing saved keeps the present offset, so replacing the URL
+ * (which changes the key) does not lose the place.
  */
-export function useScrollRestore(ref: RefObject<HTMLElement | null>) {
+export function useScrollRestore(ref: RefObject<HTMLElement | null>, ready = true) {
   const { key } = useLocation()
 
   useLayoutEffect(() => {
+    if (!ready) return
     const scroller = scrollParent(ref.current)
     if (!scroller) return
     const saved = positions.get(key)
     if (saved !== undefined) scroller.scrollTop = saved
+    else positions.set(key, scroller.scrollTop)
     const onScroll = () => positions.set(key, scroller.scrollTop)
     scroller.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       scroller.removeEventListener('scroll', onScroll)
     }
-  }, [key, ref])
+  }, [key, ref, ready])
 }

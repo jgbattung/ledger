@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ChevronDown, ChevronUp, ListChecks, Plus } from 'lucide-react'
+import { ChevronDown, ChevronUp, History, ListChecks, Plus } from 'lucide-react'
 import { programs, type ProgramTree } from '@/db/repos'
 import { ProgramCard } from '@/components/programs/ProgramCard'
 import { buttonVariants } from '@/components/ui/button'
 import { cycleProgress } from '@/programs/model'
-import { programCompletePath } from '@/lib/paths'
+import { historyPath, programCompletePath } from '@/lib/paths'
 import { cn } from '@/lib/utils'
 
 function SectionTitle({ children, aside }: { children: string; aside?: string }) {
@@ -90,13 +90,22 @@ export function WorkoutPage() {
     <div className="pt-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Workout</h1>
-        <Link
-          to="/programs/new"
-          aria-label="New program"
-          className="flex size-touch-min items-center justify-end rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <Plus className="-mr-[5px] size-6" aria-hidden="true" />
-        </Link>
+        <div className="flex items-center gap-1">
+          <Link
+            to={historyPath}
+            className="flex h-touch-min items-center gap-1.5 rounded-md px-2.5 text-[15px] font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <History className="size-5" aria-hidden="true" />
+            History
+          </Link>
+          <Link
+            to="/programs/new"
+            aria-label="New program"
+            className="flex size-touch-min items-center justify-end rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <Plus className="-mr-[5px] size-6" aria-hidden="true" />
+          </Link>
+        </div>
       </div>
 
       {trees === null ? (

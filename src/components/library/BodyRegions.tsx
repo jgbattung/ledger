@@ -2,6 +2,7 @@ import { useId, type SVGProps } from 'react'
 import { BODY, DELT_CLIPS, type BodyPart } from './bodyPaths'
 import type { BodyHalf, BodyView } from './muscleGroups'
 import type { Muscle } from '@/exercises/types'
+import type { MuscleLevels } from '@/workouts/summary'
 
 /**
  * The regions of one body view (design-system 13f, 14b), for a caller's <svg>.
@@ -19,6 +20,32 @@ const DELTS = ['front delts', 'side delts'] as const
 
 const paths = (d: string[]) => d.map((path) => <path key={path} d={path} />)
 
+/** Clip ids for the delts: every figure on a page needs its own. */
+function useDeltClipId() {
+  const id = useId()
+  return (muscle: Muscle) => `${id}-${muscle.replace(' ', '-')}`
+}
+
+function DeltClips({
+  muscles,
+  clipId,
+}: {
+  muscles: readonly (typeof DELTS)[number][]
+  clipId: (muscle: Muscle) => string
+}) {
+  return (
+    <defs>
+      {muscles.map((muscle) => (
+        <clipPath key={muscle} id={clipId(muscle)}>
+          {DELT_CLIPS[muscle].map((points) => (
+            <polygon key={points} points={points} />
+          ))}
+        </clipPath>
+      ))}
+    </defs>
+  )
+}
+
 export function BodyRegions({
   view,
   crop,
@@ -29,9 +56,7 @@ export function BodyRegions({
   /** Props for a muscle's <g>: its fill and data attributes. */
   muscleProps: (muscle: Muscle) => SVGProps<SVGGElement>
 }) {
-  // Every figure on a page needs its own clip ids.
-  const id = useId()
-  const clipId = (muscle: Muscle) => `${id}-${muscle.replace(' ', '-')}`
+  const clipId = useDeltClipId()
   const muscleGroup = (muscle: Muscle, d: string[], clipPath?: string) => (
     <g key={muscle} data-muscle={muscle} clipPath={clipPath} {...muscleProps(muscle)}>
       {paths(d)}
@@ -40,15 +65,7 @@ export function BodyRegions({
 
   return (
     <>
-      <defs>
-        {DELTS.map((muscle) => (
-          <clipPath key={muscle} id={clipId(muscle)}>
-            {DELT_CLIPS[muscle].map((points) => (
-              <polygon key={points} points={points} />
-            ))}
-          </clipPath>
-        ))}
-      </defs>
+      <DeltClips muscles={DELTS} clipId={clipId} />
       {BODY[view].regions.map(({ part, d }) => {
         if (part === 'delts') {
           return DELTS.map((muscle) => muscleGroup(muscle, d, `url(#${clipId(muscle)})`))
@@ -63,6 +80,54 @@ export function BodyRegions({
         }
         return muscleGroup(part, d)
       })}
+    </>
+  )
+}
+
+/**
+ * The same view in as few elements as possible, for the 62px History rows
+ * (design-system 14b): everything unshaded is joined into two paths, and each
+ * trained muscle is one path. Too coarse for larger figures.
+ */
+export function CompactBodyRegions({ view, levels }: { view: BodyView; levels: MuscleLevels }) {
+  const clipId = useDeltClipId()
+  const level = (muscle: Muscle) => levels[muscle] ?? 0
+  const bodyPaths: string[] = []
+  const untrained: string[] = []
+  const trained: { muscle: Muscle; d: string; clipPath?: string }[] = []
+
+  for (const { part, d } of BODY[view].regions) {
+    const joined = d.join('')
+    if (part === 'body' || part === 'legs') bodyPaths.push(joined)
+    else if (part === 'context') untrained.push(joined)
+    else if (part === 'delts') {
+      // Grey underneath, then each trained half clipped on top.
+      untrained.push(joined)
+      for (const muscle of DELTS) {
+        if (level(muscle) > 0) {
+          trained.push({ muscle, d: joined, clipPath: `url(#${clipId(muscle)})` })
+        }
+      }
+    } else if (level(part) > 0) trained.push({ muscle: part, d: joined })
+    else untrained.push(joined)
+  }
+
+  const delts = DELTS.filter((muscle) => level(muscle) > 0)
+  return (
+    <>
+      {delts.length > 0 && <DeltClips muscles={delts} clipId={clipId} />}
+      <path d={bodyPaths.join('')} style={{ fill: UNSHADED.body }} />
+      <path d={untrained.join('')} style={{ fill: 'var(--heat-0)' }} />
+      {trained.map(({ muscle, d, clipPath }) => (
+        <path
+          key={muscle}
+          d={d}
+          clipPath={clipPath}
+          data-muscle={muscle}
+          data-heat={level(muscle)}
+          style={{ fill: `var(--heat-${level(muscle)})` }}
+        />
+      ))}
     </>
   )
 }

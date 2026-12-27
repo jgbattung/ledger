@@ -3,7 +3,7 @@ import { NOW, seedWorkouts } from './levels-helpers';
 import { goOffline } from './workout-loop-helpers';
 
 // Runs against `vite preview` of the prod build (offline-chrome project).
-test('Levels and a muscle page open offline with their weekly bars and the year grid drawn', async ({ page, context }) => {
+test('Levels and a muscle page open offline with their weekly bars, the rolling line and the year grid drawn', async ({ page, context }) => {
   test.setTimeout(120_000);
   await page.clock.setFixedTime(NOW);
   await goOffline(page, context);
@@ -40,6 +40,26 @@ test('Levels and a muscle page open offline with their weekly bars and the year 
       expect(fills[2]).not.toBe(fills[0]);
     });
   }
+
+  await test.step('rolling line', async () => {
+    await page.goto('/levels');
+    await expect(page.getByRole('img', { name: /^Working sets a week\./ })).toBeVisible();
+    const rolling = page.getByRole('radio', { name: 'Rolling' });
+    await expect(rolling).toBeVisible();
+    await rolling.click();
+    const chart = page.getByRole('img', { name: /^Working sets in the last/ });
+    await expect(chart).toHaveAccessibleName(
+      'Working sets in the last 7 days, each day from 27 Nov to 24 Dec. First 0, highest 6, latest 3.',
+    );
+    await expect(chart.getByText('24 Dec', { exact: true })).toBeVisible();
+    // One line across the plot that rises and falls.
+    const line = chart.locator('path.recharts-line-curve');
+    await expect(line).toHaveCount(1);
+    const drawn = (await line.boundingBox())!;
+    const plot = (await chart.boundingBox())!;
+    expect(drawn.width).toBeGreaterThan(plot.width / 2);
+    expect(drawn.height).toBeGreaterThan(plot.height / 3);
+  });
 
   await test.step('year grid', async () => {
     await page.goto('/levels');

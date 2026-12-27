@@ -23,7 +23,21 @@ const shaded = () =>
   )
 
 const weeksControl = () => screen.queryByRole('radiogroup', { name: 'Weeks' })
+const viewControl = () => screen.queryByRole('radiogroup', { name: 'Volume view' })
 const chart = () => screen.queryByRole('img', { name: /^Working sets a week/ })
+const rollingChart = () => screen.queryByRole('img', { name: /^Working sets in the last/ })
+
+/** The rolling stat line: "18 sets in the last 10 days". */
+const rollingLine = () =>
+  screen.getByText(
+    (_, element) => element?.tagName === 'P' && /in the last \d+ days$/.test(element.textContent ?? ''),
+  ).textContent
+
+/** The "No sets" line for a page where only these muscles have sets. */
+const noSetsExcept = (...trained: string[]) => {
+  const names = ALL_MUSCLES.filter((muscle) => !trained.includes(muscle)).join(', ')
+  return `No sets: ${names.charAt(0).toUpperCase()}${names.slice(1)}`
+}
 
 /** Local time, for the days outside 2026 and the times to the minute. */
 const at = (year: number, month: number, day: number, hour = 18, minute = 0) =>
@@ -78,6 +92,7 @@ describe('Levels', () => {
       control,
       screen.getByRole('group', { name: 'Body map' }),
       screen.getByRole('heading', { name: /^Volume/ }),
+      screen.getByRole('radiogroup', { name: 'Volume view' }),
       screen.getByRole('heading', { name: 'By muscle' }),
       screen.getByRole('heading', { name: 'Consistency' }),
       screen.getByRole('heading', { name: /^Exercises/ }),
@@ -87,6 +102,9 @@ describe('Levels', () => {
         sections[i].compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy()
     })
+
+    expect(within(viewControl()!).getByRole('radio', { name: 'Weekly' })).toBeChecked()
+    expect(rollingChart()).toBeNull()
 
     // 4 weeks: chest 33 / 4, biceps 18 / 4, everything 51 / 4.
     expect(within(control).getByRole('radio', { name: '4 weeks' })).toBeChecked()
@@ -119,6 +137,85 @@ describe('Levels', () => {
     expect(document.body).toHaveTextContent('Average sets a week, last 10 full weeks.')
     expect(document.body).toHaveTextContent('11.1 sets a week on average · 5 so far this week')
     expect(muscleRows()).toEqual(['Side delts4', 'Chest3.3', 'Quads2', 'Biceps1.8'])
+  })
+
+  it('shows the sets of the last N days as a number, a line and a ranking, and only the weeks control changes the map', async () => {
+    // Days ago: 90, 55, 28, 27, 14, 13, 10, 9, 7, 6 and 2.
+    await seedFinishedWorkout(in2026(9, 25), { 'barbell-squat': 5 })
+    await seedFinishedWorkout(in2026(10, 30), { 'barbell-curl': 40 })
+    await seedFinishedWorkout(in2026(11, 26), { 'barbell-squat': 10 })
+    await seedFinishedWorkout(in2026(11, 27), { 'cable-lateral-raise': 12 })
+    await seedFinishedWorkout(in2026(12, 10), { 'barbell-curl': 8 })
+    await seedFinishedWorkout(in2026(12, 11), { 'cable-lateral-raise': 2 })
+    await seedFinishedWorkout(in2026(12, 14), { 'barbell-shrug': 9 })
+    await seedFinishedWorkout(in2026(12, 15), { 'barbell-squat': 6 })
+    await seedFinishedWorkout(in2026(12, 17), { 'barbell-curl': 5 })
+    await seedFinishedWorkout(in2026(12, 18), { 'barbell-curl': 3 })
+    await seedFinishedWorkout(in2026(12, 22), { 'barbell-bench-press': 4 })
+    render(<App />)
+    const user = userEvent.setup()
+
+    await screen.findByRole('radiogroup', { name: 'Weeks' })
+    // Chest is trained this week only, so the weekly averages leave it unshaded.
+    const fourWeekMap = { 'side delts': '1', traps: '1', biceps: '1', quads: '1' }
+    expect(shaded()).toEqual(fourWeekMap)
+    await user.click(screen.getByRole('radio', { name: 'Rolling' }))
+
+    expect(screen.getByRole('radio', { name: '7 days' })).toBeChecked()
+    expect(chart()).toBeNull()
+    expect(document.body).not.toHaveTextContent('on average')
+    expect(document.body).not.toHaveTextContent('This week only')
+    expect(document.body).toHaveTextContent(noSetsExcept('chest', 'biceps'))
+
+    for (const { days, sets, line, rows } of [
+      { days: 7, sets: 7, line: 'First 22, highest 25, latest 7.', rows: ['Chest4', 'Biceps3'] },
+      {
+        days: 14,
+        sets: 29,
+        line: 'First 22, highest 37, latest 29.',
+        rows: ['Traps9', 'Biceps8', 'Quads6', 'Chest4', 'Side delts2'],
+      },
+      {
+        days: 28,
+        sets: 49,
+        line: 'First 22, highest 59, latest 49.',
+        rows: ['Biceps16', 'Side delts14', 'Traps9', 'Quads6', 'Chest4'],
+      },
+      {
+        days: 10,
+        sets: 18,
+        line: 'First 22, highest 33, latest 18.',
+        rows: ['Biceps8', 'Quads6', 'Chest4'],
+      },
+    ]) {
+      await user.click(screen.getByRole('radio', { name: `${days} days` }))
+      expect(rollingLine()).toBe(`${sets} sets in the last ${days} days`)
+      expect(rollingChart()).toHaveAccessibleName(
+        `Working sets in the last ${days} days, each day from 27 Nov to 24 Dec. ${line}`,
+      )
+      expect(muscleRows()).toEqual(rows)
+      expect(shaded()).toEqual(fourWeekMap)
+    }
+
+    for (const { weeks, line, map } of [
+      {
+        weeks: 8,
+        line: 'each day from 30 Oct to 24 Dec. First 40, highest 40, latest 18.',
+        map: { ...fourWeekMap, biceps: '2' },
+      },
+      {
+        weeks: 12,
+        line: 'each day from 2 Oct to 24 Dec. First 5, highest 40, latest 18.',
+        map: fourWeekMap,
+      },
+    ]) {
+      await user.click(screen.getByRole('radio', { name: `${weeks} weeks` }))
+      expect(rollingChart()).toHaveAccessibleName(`Working sets in the last 10 days, ${line}`)
+      expect(screen.getByRole('radio', { name: '10 days' })).toBeChecked()
+      expect(rollingLine()).toBe('18 sets in the last 10 days')
+      expect(muscleRows()).toEqual(['Biceps8', 'Quads6', 'Chest4'])
+      expect(shaded()).toEqual(map)
+    }
   })
 
   it('shows only the empty state while no set counts', async () => {
@@ -157,6 +254,7 @@ describe('Levels', () => {
     expect(document.body).toHaveTextContent('No sets: Lats, upper back')
     expect(screen.getByRole('heading', { name: /^Exercises/ })).toBeInTheDocument()
     expect(weeksControl()).toBeNull()
+    expect(viewControl()).toBeNull()
     expect(chart()).toBeNull()
     expect(document.body).not.toHaveTextContent('on average')
     expect(thisWeekLine()).toHaveTextContent(/^2 workouts this week$/)
@@ -188,6 +286,18 @@ describe('Levels', () => {
       expect(await screen.findByRole('heading', { level: 1, name: 'Chest' })).toBeInTheDocument()
       expect(document.body).toHaveTextContent(`${average} sets a week on average`)
     }
+    // Nine days ago: outside the last 7 days, inside the last 10.
+    const expectRolling = async (total: number) => {
+      await user.click(await screen.findByRole('radio', { name: 'Rolling' }))
+      expect(rollingLine()).toBe('0 sets in the last 7 days')
+      expect(muscleRows()).toEqual([])
+      expect(document.body).toHaveTextContent(noSetsExcept())
+      await user.click(screen.getByRole('radio', { name: '10 days' }))
+      expect(rollingLine()).toBe(`${total} sets in the last 10 days`)
+      expect(rollingChart()).toHaveAccessibleName(new RegExp(`latest ${total}\\.$`))
+      expect(muscleRows()).toEqual([`Chest${total}`])
+    }
+    await expectRolling(6)
     await openChest(6)
     await user.click(screen.getByRole('button', { name: 'Back' }))
     await user.click(await screen.findByRole('link', { name: 'Workout' }))
@@ -196,6 +306,7 @@ describe('Levels', () => {
     await sets.setCompleted(`barbell-bench-press-${in2026(12, 15)}-0`, false)
     await user.click(screen.getByRole('link', { name: 'Levels' }))
 
+    await expectRolling(5)
     await openChest(5)
   })
 

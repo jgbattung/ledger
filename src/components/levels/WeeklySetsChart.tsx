@@ -11,6 +11,7 @@ import {
   type TooltipContentProps,
 } from 'recharts'
 import { axisTick, tipBox } from '@/components/library/ProgressCharts'
+import { cn } from '@/lib/utils'
 import { countOf, formatSets, roundSets } from '@/workouts/analytics'
 
 export type ChartWeek = { start: number; current: boolean; sets: number; workouts?: number }
@@ -38,16 +39,20 @@ function WeekTip({ active, payload }: Partial<TooltipContentProps<number, string
 
 /**
  * One bar per week, the current one last and lighter, with the average of the
- * complete weeks as a dashed line (design-system 23). The label says every value.
+ * complete weeks as a dashed line when one is given (design-system 23). The
+ * label says every value.
  */
 export function WeeklySetsChart({
   label,
   weeks,
   average,
+  className,
 }: {
   label: string
   weeks: ChartWeek[]
-  average: number
+  average?: number
+  /** Can replace the 180px height. */
+  className?: string
 }) {
   const data = weeks.map((week) => ({
     ...week,
@@ -57,7 +62,7 @@ export function WeeklySetsChart({
   const step = Math.ceil(weeks.length / 4)
   const ticks = weeks.filter((_, i) => (weeks.length - 1 - i) % step === 0).map((week) => week.start)
   const current = weeks[weeks.length - 1].start
-  const showAverage = roundSets(average) > 0
+  const showAverage = average !== undefined && roundSets(average) > 0
   const values = weeks
     .map((week) => `${week.current ? 'this week so far' : day(week.start)}: ${week.sets}`)
     .join(', ')
@@ -65,14 +70,15 @@ export function WeeklySetsChart({
   return (
     <div
       // Recharts makes its layers focusable, so a tap would outline the plot.
-      className="h-[180px] [&_g]:outline-none"
+      className={cn('h-[180px] [&_g]:outline-none', className)}
       role="img"
       aria-label={`${label}. ${values}.${showAverage ? ` Average ${formatSets(average)}.` : ''}`}
     >
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={data}
-          margin={{ top: 20, right: 6, bottom: 0, left: 0 }}
+          // The average's name needs the room above the plot.
+          margin={{ top: average === undefined ? 10 : 20, right: 6, bottom: 0, left: 0 }}
           barCategoryGap={1}
           accessibilityLayer={false}
           role="presentation"

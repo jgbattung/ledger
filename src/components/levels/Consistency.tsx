@@ -54,6 +54,16 @@ function WorkoutRow({ session, now }: { session: WorkoutSession; now: number }) 
   )
 }
 
+/** "**3 workouts** this week · usually 4.1", here and on the Dashboard. */
+export function ThisWeekLine({ thisWeek, usual }: ReturnType<typeof workoutsPerWeek>) {
+  return (
+    <>
+      <span className="font-semibold text-foreground">{countOf(thisWeek, 'workout')}</span> this
+      week{usual === null ? '' : ` · usually ${formatSets(usual)}`}
+    </>
+  )
+}
+
 type ConsistencyProps = {
   /** Finished workouts, oldest first. */
   sessions: WorkoutSession[]
@@ -89,8 +99,7 @@ export function Consistency({ sessions, now, weekStartsOn }: ConsistencyProps) {
     <section id="consistency" className="scroll-mt-10">
       <h2 className="pt-7 pb-2 text-lg font-semibold">Consistency</h2>
       <p className="-mt-1.5 text-sm text-muted-foreground tabular-nums">
-        <span className="font-semibold text-foreground">{countOf(thisWeek, 'workout')}</span> this
-        week{usual === null ? '' : ` · usually ${formatSets(usual)}`}
+        <ThisWeekLine thisWeek={thisWeek} usual={usual} />
       </p>
       <div className="mt-2 flex min-h-touch-min items-center justify-between gap-3">
         <span aria-live="polite" className="text-[22px] font-semibold tabular-nums">

@@ -113,7 +113,7 @@ function Volume({ volume, weeks }: { volume: WeeklyVolume; weeks: WeeksWindow })
         . Tap a muscle for detail.
       </p>
 
-      <section>
+      <section id="volume" className="scroll-mt-10">
         <SectionHeading title="Volume">working sets</SectionHeading>
         {firstWeek ? (
           <p className="mt-1 mb-3 tabular-nums">

@@ -4,8 +4,9 @@ import type { WeeksWindow } from '@/workouts/analytics'
 /** 4 weeks is the default and has no parameter. */
 const weeksQuery = (weeks: WeeksWindow) => (weeks === 4 ? '' : `?weeks=${weeks}`)
 
-/** Levels with its weekly window (LG-068). */
-export const levelsPath = (weeks: WeeksWindow) => `/levels${weeksQuery(weeks)}`
+/** Levels with its weekly window (LG-068), opened at one of its sections when named (LG-071). */
+export const levelsPath = (weeks: WeeksWindow, section?: 'volume' | 'consistency' | 'exercises') =>
+  `/levels${weeksQuery(weeks)}${section ? `#${section}` : ''}`
 
 /** One muscle's weekly volume (LG-068); spaces in its name become hyphens. */
 export const musclePath = (muscle: Muscle, weeks: WeeksWindow) =>

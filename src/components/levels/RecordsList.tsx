@@ -53,7 +53,7 @@ export function RecordsList({ groups }: { groups: ExerciseHistoryByExercise[] })
   const unit = useUnit()
 
   return (
-    <section>
+    <section id="exercises" className="scroll-mt-10">
       <h2 className="pt-7 pb-2 text-lg font-semibold">
         Exercises
         <span className="ml-2 text-[13px] font-normal text-muted-foreground">most recently trained first</span>

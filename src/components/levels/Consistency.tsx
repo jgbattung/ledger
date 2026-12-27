@@ -86,7 +86,7 @@ export function Consistency({ sessions, now, weekStartsOn }: ConsistencyProps) {
   }
 
   return (
-    <section>
+    <section id="consistency" className="scroll-mt-10">
       <h2 className="pt-7 pb-2 text-lg font-semibold">Consistency</h2>
       <p className="-mt-1.5 text-sm text-muted-foreground tabular-nums">
         <span className="font-semibold text-foreground">{countOf(thisWeek, 'workout')}</span> this

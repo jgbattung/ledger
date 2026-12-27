@@ -1,35 +1,19 @@
-import type { CSSProperties } from 'react'
 import { MUSCLE_CROP, MUSCLE_VIEW, type BodyHalf, type BodyView } from './muscleGroups'
-import { BACK, CENTRE, FRONT, HEAD, SILHOUETTE, type Region } from './bodyPaths'
+import { BODY } from './bodyPaths'
+import { BodyRegions } from './BodyRegions'
 import type { Muscle } from '@/exercises/types'
 
 /**
- * Body figure for one muscle (design-system 13f): front and back views in one
- * 100x200 space, each drawn as a left half and mirrored so the body is exactly
- * symmetric. Every region is outlined; the highlighted ones are filled with
- * `primary`. Colours are token mixes only, so both themes work. Decorative:
- * the tile label carries the muscle's name.
+ * Body figure for one muscle (design-system 13f): the front or back view of the
+ * anatomical body, cropped to its upper or lower half. The highlighted muscles
+ * are filled with `primary`; nothing is stroked. Token colours only, so both
+ * themes work. Decorative: the tile label carries the muscle's name.
  */
 
-const VIEWS: Record<BodyView, Region[]> = { front: FRONT, back: BACK }
-
-const CROP_BOX: Record<BodyHalf, string> = {
-  upper: '8 4 84 104',
-  lower: '14 92 72 108',
-}
-
-const BODY_STYLE: CSSProperties = {
-  fill: 'color-mix(in oklch, var(--muted-foreground) 28%, var(--background))',
-}
-const REGION_STYLE: CSSProperties = {
-  fill: 'color-mix(in oklch, var(--muted-foreground) 48%, var(--background))',
-  stroke: 'var(--background)',
-  strokeWidth: 0.8,
-}
-const HIT_STYLE: CSSProperties = {
-  fill: 'var(--primary)',
-  stroke: 'var(--background)',
-  strokeWidth: 0.8,
+/** viewBox of each crop, `left` measured from the view's own left offset. */
+const CROP_BOX: Record<BodyHalf, { left: number; rest: string }> = {
+  upper: { left: 44, rest: '90 640 700' },
+  lower: { left: 154, rest: '590 416 750' },
 }
 
 export function MuscleFigure({
@@ -51,30 +35,24 @@ export function MuscleFigure({
 
   return (
     <svg
-      viewBox={CROP_BOX[half]}
+      viewBox={`${BODY[view].x + CROP_BOX[half].left} ${CROP_BOX[half].rest}`}
       aria-hidden="true"
       focusable="false"
       className={className}
       data-view={view}
       data-crop={half}
     >
-      <ellipse cx={HEAD.cx} cy={HEAD.cy} rx={HEAD.rx} ry={HEAD.ry} style={BODY_STYLE} />
-      <path d={SILHOUETTE} style={BODY_STYLE} />
-      <path d={SILHOUETTE} style={BODY_STYLE} transform={CENTRE} />
-      {VIEWS[view].map(({ muscle, d }) => {
-        const hit = muscle !== null && highlight.includes(muscle)
-        const style = hit ? HIT_STYLE : REGION_STYLE
-        return (
-          <g
-            key={muscle ?? d}
-            data-muscle={muscle ?? undefined}
-            data-highlighted={muscle ? String(hit) : undefined}
-          >
-            <path d={d} style={style} />
-            <path d={d} style={style} transform={CENTRE} />
-          </g>
-        )
-      })}
+      <BodyRegions
+        view={view}
+        crop={half}
+        muscleProps={(muscle) => {
+          const hit = highlight.includes(muscle)
+          return {
+            style: { fill: hit ? 'var(--primary)' : 'var(--heat-0)' },
+            'data-highlighted': String(hit),
+          }
+        }}
+      />
     </svg>
   )
 }

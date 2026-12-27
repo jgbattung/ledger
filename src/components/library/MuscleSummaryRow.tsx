@@ -38,7 +38,7 @@ export function MuscleSummaryRow({
       {muscles.length > 0 ? (
         <span className="flex gap-0.5" aria-hidden="true">
           {muscles.slice(0, 2).map((muscle) => (
-            <MuscleFigure key={muscle} highlight={[muscle]} className="h-9 w-7" />
+            <MuscleFigure key={muscle} highlight={[muscle]} className="h-9 w-auto" />
           ))}
         </span>
       ) : null}

@@ -56,6 +56,15 @@ describe('exercise records', () => {
   })
 })
 
+it('a checked set with no reps is neither a record nor a top set', () => {
+  const failed = set(140, 0)
+  const lifted = set(100, 5, { orderIndex: 1 })
+  const history = [session(1, failed, lifted)]
+  expect(computeRecords(history)!.heaviest.set).toEqual(lifted)
+  expect(topSetProgression(history).map((row) => row.set)).toEqual([lifted])
+  expect(computeRecords([session(2, failed)])).toBeNull()
+})
+
 it('rates a weighted set by reps plus RIR through twelve and excludes BW and 6+', () => {
   expect(e1rm(set(100, 6, { rir: 2 }))).toBeCloseTo(126.66667, 4)
   expect(e1rm(set(100, 8))).toBeCloseTo(126.66667, 4)

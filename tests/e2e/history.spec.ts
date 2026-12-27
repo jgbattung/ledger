@@ -32,10 +32,14 @@ test('search, filter and place in the list survive opening a workout beyond the 
   await openHistory(page);
   const rows = page.locator('a[href^="/workouts/"]');
   const searchField = page.getByRole('searchbox', { name: 'Search workouts' });
+  // At phone speed: a filter picked just after typing must not drop the search.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
   await searchField.fill('bench');
   await page.getByRole('button', { name: 'Program', exact: true }).click();
   await page.getByRole('dialog', { name: 'Program' }).getByRole('button', { name: /Strength Block/ }).click();
   await expect(page.locator('a[href^="/workouts/other-"], a[href^="/workouts/squat-"]')).toHaveCount(0);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 
   // Scrolling to the end reaches every workout, and nothing twice.
   await expect(async () => {

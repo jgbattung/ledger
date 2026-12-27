@@ -6,6 +6,11 @@ export const BLANK_SET = { weight: 0, reps: 0, rir: 0, rirIsPlus: false } as con
 
 export type Side = 'L' | 'R'
 
+/** The only definition of a counted set; callers pass sets of live exercises in finished workouts. */
+export function isCountedSet(set: SetRecord): boolean {
+  return set.type === 'working' && set.completedAt != null && set.deletedAt == null
+}
+
 type Unilateral = NonNullable<SetRecord['unilateral']>
 type SetLike = Pick<SetRecord, 'weight' | 'reps' | 'partialReps' | 'unilateral'>
 

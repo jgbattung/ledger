@@ -21,10 +21,12 @@ function scrollParent(node: HTMLElement | null): HTMLElement | null {
  * down by the time an unmount cleanup runs) and restored before first paint.
  * A page whose list loads later passes `ready` false until it has rendered.
  * An entry with nothing saved keeps the present offset, so replacing the URL
- * (which changes the key) does not lose the place.
+ * (which changes the key) does not lose the place. A new entry whose URL has a
+ * `#section` starts with that element in view, since the browser only follows a
+ * hash when the window scrolls; a saved offset still wins (LG-071).
  */
 export function useScrollRestore(ref: RefObject<HTMLElement | null>, ready = true) {
-  const { key } = useLocation()
+  const { key, hash } = useLocation()
 
   useLayoutEffect(() => {
     if (!ready) return
@@ -32,11 +34,14 @@ export function useScrollRestore(ref: RefObject<HTMLElement | null>, ready = tru
     if (!scroller) return
     const saved = positions.get(key)
     if (saved !== undefined) scroller.scrollTop = saved
-    else positions.set(key, scroller.scrollTop)
+    else {
+      if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.()
+      positions.set(key, scroller.scrollTop)
+    }
     const onScroll = () => positions.set(key, scroller.scrollTop)
     scroller.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       scroller.removeEventListener('scroll', onScroll)
     }
-  }, [key, ref, ready])
+  }, [key, hash, ref, ready])
 }

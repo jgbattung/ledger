@@ -3,8 +3,11 @@ import type { Page } from '@playwright/test';
 /** Thursday 24 December 2026, 20:00 local. With Monday weeks the current one starts on the 21st. */
 export const NOW = new Date(2026, 11, 24, 20);
 
-/** A finished workout at 18:00 local on `day` ("2026-12-14"): checked working sets per bundled exercise. */
-export type LevelsWorkout = { day: string; sets: Record<string, number> };
+/**
+ * A finished workout at 18:00 local on `day` ("2026-12-14"): checked working sets per bundled
+ * exercise, each `weight` kg (20 unless given) x 10.
+ */
+export type LevelsWorkout = { day: string; sets: Record<string, number>; weight?: number };
 
 /** Writes the workouts as raw rows, the same shapes the repos write. Needs a page of the app. */
 export async function seedWorkouts(page: Page, workouts: LevelsWorkout[]) {
@@ -16,7 +19,7 @@ export async function seedWorkouts(page: Page, workouts: LevelsWorkout[]) {
     });
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(['workouts', 'workoutExercises', 'sets'], 'readwrite');
-      for (const { day, sets } of rows) {
+      for (const { day, sets, weight = 20 } of rows) {
         const startedAt = new Date(`${day}T18:00:00`).getTime();
         const base = { createdAt: startedAt, updatedAt: startedAt, deletedAt: null };
         tx.objectStore('workouts').put({
@@ -31,7 +34,7 @@ export async function seedWorkouts(page: Page, workouts: LevelsWorkout[]) {
           for (let n = 0; n < count; n++) {
             tx.objectStore('sets').put({
               ...base, id: `${workoutExerciseId}-${n}`, workoutExerciseId, orderIndex: n, type: 'working',
-              weight: 20, reps: 10, rir: 1, rirIsPlus: false, completedAt: startedAt,
+              weight, reps: 10, rir: 1, rirIsPlus: false, completedAt: startedAt,
             });
           }
         });

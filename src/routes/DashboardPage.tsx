@@ -2,14 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { programs, WorkoutInProgressError, type ProgramTree } from '@/db/repos'
 import { BackupBanner } from '@/components/dashboard/BackupBanner'
+import { DashboardWidgets } from '@/components/dashboard/DashboardWidgets'
 import { CompletionBanner } from '@/components/programs/CompletionBanner'
 import { UpNextCard } from '@/components/programs/UpNextCard'
 import { buttonVariants } from '@/components/ui/button'
 import { programCompletePath } from '@/lib/paths'
+import { useScrollRestore } from '@/lib/useScrollRestore'
 import { cycleProgress, passState } from '@/programs/model'
+import { useSettings } from '@/settings/SettingsProvider'
 import { cn } from '@/lib/utils'
 import { useSessionStore } from '@/stores/sessionStore'
 import { useInProgressWorkout } from '@/stores/useInProgressWorkout'
+import { useFinishedSessions } from '@/workouts/useFinishedSessions'
 
 function NoActiveProgram() {
   return (
@@ -33,6 +37,13 @@ export function DashboardPage() {
   const [starting, setStarting] = useState(false)
   const navigate = useNavigate()
   const { workout } = useInProgressWorkout()
+  const data = useFinishedSessions()
+  const { settings } = useSettings()
+  const weekStartsOn = settings?.weekStartsOn
+  const column = useRef<HTMLDivElement>(null)
+  // The widgets wait for the card above them; the card never waits for the history.
+  const widgets = trees !== null && data && weekStartsOn ? { ...data, weekStartsOn } : null
+  useScrollRestore(column, widgets !== null)
 
   const startDay = async (programId: string, dayId: string) => {
     if (starting) return
@@ -86,7 +97,7 @@ export function DashboardPage() {
     : -1
 
   return (
-    <div className="pt-6">
+    <div ref={column} className="mx-auto max-w-2xl pt-6">
       <h1 className="text-2xl font-semibold">Dashboard</h1>
       <BackupBanner />
       {trees === null ? (
@@ -115,6 +126,7 @@ export function DashboardPage() {
           />
         </>
       )}
+      {widgets && <DashboardWidgets {...widgets} />}
     </div>
   )
 }

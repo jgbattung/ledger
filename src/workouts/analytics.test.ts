@@ -10,6 +10,7 @@ import {
   weeklyLevel,
   weeklyVolume,
   workoutsPerWeek,
+  recentRecords,
   type WeeksWindow,
 } from '@/workouts/analytics'
 import { primaryMusclesOf } from '@/workouts/summary'
@@ -253,6 +254,39 @@ describe('historyByExerciseFrom', () => {
       ['bench', [['w1000', ['b1', 'b2']], ['w2000', ['b4']]]],
       ['row', [['w1000', ['r1']]]],
       ['squat', [['w2000', ['q1']]]],
+    ])
+  })
+})
+
+describe('recentRecords', () => {
+  it('lists the latest records across exercises, newest workout first, naming a set once', () => {
+    const sessions = [
+      session(in2026(12, 1), [
+        ['barbell-bench-press', [set('bench-first', { weight: 60 })]],
+        ['barbell-squat', [set('squat-heavy', { weight: 100, reps: 5 }), set('squat-long', { weight: 80 })]],
+      ]),
+      session(in2026(12, 8), [['barbell-bench-press', [set('bench-70', { weight: 70 })]]]),
+      // Bench is done twice, and its second entry holds the heaviest set.
+      session(in2026(12, 15), [
+        ['barbell-squat', [set('squat-90', { weight: 90, reps: 8 })]],
+        ['barbell-bench-press', [set('bench-75', { weight: 75, reps: 6 })]],
+        ['barbell-bench-press', [set('bench-80', { weight: 80, reps: 5 })]],
+      ]),
+      session(in2026(12, 22), [['barbell-bench-press', [set('bench-85', { weight: 85, reps: 3 })]]]),
+      session(in2026(12, 23), [['barbell-bench-press', [set('bench-light', { weight: 60, reps: 5 })]]]),
+    ]
+
+    const rows = recentRecords(sessions, 4).map(({ exerciseRef, record, workout }) => [
+      workout.id,
+      exerciseRef,
+      record.kind === 'heaviest' ? 'heaviest' : record.reps,
+      record.current.set.id,
+    ])
+    expect(rows).toEqual([
+      [`w${in2026(12, 22)}`, ref('barbell-bench-press'), 'heaviest', 'bench-85'],
+      [`w${in2026(12, 15)}`, ref('barbell-squat'), 8, 'squat-90'],
+      [`w${in2026(12, 15)}`, ref('barbell-bench-press'), 'heaviest', 'bench-80'],
+      [`w${in2026(12, 15)}`, ref('barbell-bench-press'), 6, 'bench-75'],
     ])
   })
 })

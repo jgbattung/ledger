@@ -1,5 +1,6 @@
-import type { ExerciseHistoryEntry } from '@/db/repos'
-import type { Set as SetRecord, Unit, Workout } from '@/db/types'
+import type { ExerciseHistoryEntry, WorkoutSession } from '@/db/repos'
+import type { ExerciseRef, Set as SetRecord, Unit, Workout } from '@/db/types'
+import { refKey } from '@/exercises/listing'
 import { e1rm } from '@/workouts/e1rm'
 import { isCountedSet } from '@/workouts/model'
 import { format, isSameYear } from 'date-fns'
@@ -24,45 +25,46 @@ export type ExerciseRecords = {
 export const REP_MAX_ROWS = 12
 
 /**
+ * The records so far with one later history entry added, or null while there is
+ * still no qualifying set. The inputs are not changed.
+ */
+export function addToRecords(
+  records: ExerciseRecords | null,
+  { workout, sets }: ExerciseHistoryEntry,
+): ExerciseRecords | null {
+  let heaviest = records?.heaviest ?? null
+  const repMaxes = records
+    ? [...records.repMaxes]
+    : Array<RecordSource | null>(REP_MAX_ROWS).fill(null)
+  for (const set of sets) {
+    if (!isCountedSet(set) || set.reps < 1) continue
+    const source = { set, workout }
+    // Strictly greater replaces, then more reps: the earliest set keeps a full tie.
+    if (
+      !heaviest ||
+      set.weight > heaviest.set.weight ||
+      (set.weight === heaviest.set.weight && set.reps > heaviest.set.reps)
+    ) {
+      heaviest = source
+    }
+    for (let r = 1; r <= REP_MAX_ROWS && r <= set.reps; r++) {
+      const row = repMaxes[r - 1]
+      if (!row || set.weight > row.set.weight) repMaxes[r - 1] = source
+    }
+  }
+  return heaviest && { heaviest, repMaxes }
+}
+
+/**
  * The records of one exercise from its history (any order). Returns null when
  * no working, checked, non-deleted set with at least one rep exists. 0 kg
  * (bodyweight) sets qualify.
  */
 export function computeRecords(history: ExerciseHistoryEntry[]): ExerciseRecords | null {
-  const sources: RecordSource[] = []
-  for (const { workout, sets } of history) {
-    for (const set of sets) {
-      if (!isCountedSet(set) || set.reps < 1) continue
-      sources.push({ set, workout })
-    }
-  }
-  if (sources.length === 0) return null
   // Stable: sets keep the repository's order (exercise occurrence, then set index).
-  sources.sort((a, b) => a.workout.startedAt - b.workout.startedAt)
-
-  // Strictly-greater replace on the key, then more reps: the earliest set keeps a full tie.
-  const best = (score: (source: RecordSource) => number): RecordSource => {
-    let top = sources[0]
-    for (const source of sources) {
-      const delta = score(source) - score(top)
-      if (delta > 0 || (delta === 0 && source.set.reps > top.set.reps)) top = source
-    }
-    return top
-  }
-
-  const repMaxes: (RecordSource | null)[] = []
-  for (let r = 1; r <= REP_MAX_ROWS; r++) {
-    let row: RecordSource | null = null
-    for (const source of sources) {
-      if (source.set.reps >= r && (row === null || source.set.weight > row.set.weight)) row = source
-    }
-    repMaxes.push(row)
-  }
-
-  return {
-    heaviest: best((s) => s.set.weight),
-    repMaxes,
-  }
+  return [...history]
+    .sort((a, b) => a.workout.startedAt - b.workout.startedAt)
+    .reduce<ExerciseRecords | null>(addToRecords, null)
 }
 
 export type SessionTopSet = {
@@ -158,6 +160,14 @@ export type NewRecord =
 export function newRecords(workout: Workout, history: ExerciseHistoryEntry[]): NewRecord[] {
   const before = computeRecords(history.filter((entry) => entry.workout.startedAt < workout.startedAt))
   const today = computeRecords(history.filter((entry) => entry.workout.id === workout.id))
+  return compareRecords(before, today)
+}
+
+/** The records `today`'s sets set over the bests `before` them, in the order of `newRecords`. */
+export function compareRecords(
+  before: ExerciseRecords | null,
+  today: ExerciseRecords | null,
+): NewRecord[] {
   if (!before || !today) return []
 
   const records: NewRecord[] = []
@@ -176,4 +186,23 @@ export function newRecords(workout: Workout, history: ExerciseHistoryEntry[]): N
   const repMaxes = [...bySet.values()].sort((a, b) => a.reps - b.reps)
   for (const row of repMaxes) records.push({ kind: 'repMax', ...row })
   return records
+}
+
+export type ExerciseNewRecords = { exerciseRef: ExerciseRef; records: NewRecord[] }
+
+/**
+ * The records of one workout per exercise, in workout order, from histories
+ * keyed by `refKey`; an exercise without records is left out.
+ */
+export function workoutRecords(
+  { workout, exercises }: WorkoutSession,
+  histories: Map<string, ExerciseHistoryEntry[]>,
+): ExerciseNewRecords[] {
+  const refs = new Map(exercises.map(({ exercise }) => [refKey(exercise.exerciseRef), exercise.exerciseRef]))
+  const groups: ExerciseNewRecords[] = []
+  for (const [key, exerciseRef] of refs) {
+    const records = newRecords(workout, histories.get(key) ?? [])
+    if (records.length > 0) groups.push({ exerciseRef, records })
+  }
+  return groups
 }

@@ -1,10 +1,17 @@
+import { differenceInCalendarWeeks, startOfWeek, subWeeks } from 'date-fns'
+import { ALL_MUSCLES } from '@/components/library/muscleGroups'
 import type { ExerciseHistoryByExercise, WorkoutSession } from '@/db/repos'
+import type { ExerciseRef, WeekStart } from '@/db/types'
+import type { Muscle } from '@/exercises/types'
 import { isCountedSet } from '@/workouts/model'
+import type { HeatStep } from '@/workouts/summary'
 
 /**
  * Aggregations over finished sessions already read (`workouts.finishedSessions`).
  * Pure: no Dexie, no clock.
  */
+
+const exerciseKey = (ref: ExerciseRef) => `${ref.source}:${ref.exerciseId}`
 
 /**
  * Counted history per exercise, groups ordered by the most recently finished
@@ -21,7 +28,7 @@ export function historyByExerciseFrom(sessions: WorkoutSession[]): ExerciseHisto
       const counted = sets.filter(isCountedSet)
       if (counted.length === 0) continue
       const { exerciseRef } = exercise
-      const key = `${exerciseRef.source}:${exerciseRef.exerciseId}`
+      const key = exerciseKey(exerciseRef)
       const group = groups.get(key) ?? { exerciseRef, history: [] }
       const last = group.history.at(-1)
       if (last?.workout === workout) last.sets.push(...counted)
@@ -30,4 +37,131 @@ export function historyByExerciseFrom(sessions: WorkoutSession[]): ExerciseHisto
     }
   }
   return [...groups.values()]
+}
+
+/** The window of the weekly averages, in complete weeks. */
+export type WeeksWindow = 4 | 8 | 12
+
+/** The `?weeks=` parameter; absent or unknown is 4. */
+export function parseWeeks(value: string | null): WeeksWindow {
+  if (value === '8') return 8
+  return value === '12' ? 12 : 4
+}
+
+/** Weekly set counts are shown, and judged, to one decimal. */
+export const roundSets = (value: number) => Math.round(value * 10) / 10
+
+/** "8.3", "12". */
+export const formatSets = (value: number) => String(roundSets(value))
+
+/** "1 set", "8.3 sets", "0 workouts": singular only when the number shown is 1. */
+export function countOf(value: number, noun: 'set' | 'workout'): string {
+  const shown = formatSets(value)
+  return `${shown} ${noun}${shown === '1' ? '' : 's'}`
+}
+
+/** "Side delts". */
+export const sentenceCase = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
+
+/** Body map step of a muscle's weekly sets: 0, under 5, under 10, 10 or more. */
+export function weeklyLevel(value: number): HeatStep {
+  const shown = roundSets(value)
+  if (shown <= 0) return 0
+  if (shown < 5) return 1
+  return shown < 10 ? 2 : 3
+}
+
+type MusclesOf = (ref: ExerciseRef) => Muscle[]
+
+export type WeekVolume = {
+  /** Local start of the week, ms. */
+  start: number
+  current: boolean
+  /** Finished workouts. */
+  workouts: number
+  /** Each counted set once. */
+  total: number
+  byMuscle: Partial<Record<Muscle, number>>
+  byExercise: { exerciseRef: ExerciseRef; sets: number }[]
+}
+
+/** Sets a week over the complete weeks, and sets in the current one. */
+export type VolumeFigures = { average: number; soFar: number }
+
+export type WeeklyVolume = {
+  /** The complete weeks, oldest first, then the current week. */
+  weeks: WeekVolume[]
+  /** Complete weeks averaged; 0 in the first week. */
+  fullWeeks: number
+  total: VolumeFigures
+  /** All muscles, in `ALL_MUSCLES` order. */
+  muscles: ({ muscle: Muscle } & VolumeFigures)[]
+}
+
+/** The current week, always last, never enters the average. */
+function figures(weeks: WeekVolume[], setsOf: (week: WeekVolume) => number): VolumeFigures {
+  const full = weeks.slice(0, -1)
+  const sum = full.reduce((total, week) => total + setsOf(week), 0)
+  return { average: full.length ? sum / full.length : 0, soFar: setsOf(weeks[weeks.length - 1]) }
+}
+
+/**
+ * Working sets per week, for the current week and the complete weeks before it,
+ * at most `window` of them and none before the first finished workout. A set
+ * counts once in the total and once for each primary muscle of its exercise.
+ * `sessions` are oldest first.
+ */
+export function weeklyVolume(
+  sessions: WorkoutSession[],
+  {
+    window,
+    weekStartsOn,
+    now,
+    musclesOf,
+  }: { window: WeeksWindow; weekStartsOn: WeekStart; now: number; musclesOf: MusclesOf },
+): WeeklyVolume {
+  const options = { weekStartsOn: weekStartsOn === 'mon' ? 1 : 0 } as const
+  const available = sessions.length
+    ? Math.max(0, differenceInCalendarWeeks(now, sessions[0].workout.startedAt, options))
+    : 0
+  const fullWeeks = Math.min(window, available)
+  const thisWeek = startOfWeek(now, options)
+  const weeks: WeekVolume[] = Array.from({ length: fullWeeks + 1 }, (_, index) => ({
+    start: startOfWeek(subWeeks(thisWeek, fullWeeks - index), options).getTime(),
+    current: index === fullWeeks,
+    workouts: 0,
+    total: 0,
+    byMuscle: {},
+    byExercise: [],
+  }))
+  const byStart = new Map(weeks.map((week) => [week.start, week]))
+
+  for (const { workout, exercises } of sessions) {
+    const week = byStart.get(startOfWeek(workout.startedAt, options).getTime())
+    if (!week) continue
+    week.workouts += 1
+    for (const { exercise, sets } of exercises) {
+      const count = sets.filter(isCountedSet).length
+      if (count === 0) continue
+      const { exerciseRef } = exercise
+      week.total += count
+      const key = exerciseKey(exerciseRef)
+      const logged = week.byExercise.find((entry) => exerciseKey(entry.exerciseRef) === key)
+      if (logged) logged.sets += count
+      else week.byExercise.push({ exerciseRef, sets: count })
+      for (const muscle of musclesOf(exerciseRef)) {
+        week.byMuscle[muscle] = (week.byMuscle[muscle] ?? 0) + count
+      }
+    }
+  }
+
+  return {
+    weeks,
+    fullWeeks,
+    total: figures(weeks, (week) => week.total),
+    muscles: ALL_MUSCLES.map((muscle) => ({
+      muscle,
+      ...figures(weeks, (week) => week.byMuscle[muscle] ?? 0),
+    })),
+  }
 }

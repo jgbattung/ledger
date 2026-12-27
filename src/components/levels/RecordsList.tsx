@@ -52,20 +52,9 @@ function ExerciseRow({ group, unit }: { group: ExerciseHistoryByExercise; unit: 
 export function RecordsList({ groups }: { groups: ExerciseHistoryByExercise[] }) {
   const unit = useUnit()
 
-  if (groups.length === 0) {
-    return (
-      <div className="pt-16 text-center">
-        <p className="text-lg font-semibold">No exercises yet</p>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Finish a workout and your progress shows up here.
-        </p>
-      </div>
-    )
-  }
-
   return (
     <section>
-      <h2 className="pt-6 pb-1.5 text-lg font-semibold">
+      <h2 className="pt-7 pb-2 text-lg font-semibold">
         Exercises
         <span className="ml-2 text-[13px] font-normal text-muted-foreground">most recently trained first</span>
       </h2>

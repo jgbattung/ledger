@@ -1,15 +1,22 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { format, isSameYear } from 'date-fns'
 import { ChevronRight } from 'lucide-react'
 import { LoggedSetLine } from '@/components/library/LoggedSetLine'
 import { workouts } from '@/db/repos'
 import type { ExerciseHistoryEntry } from '@/db/repos'
-import type { ExerciseRef } from '@/db/types'
+import type { ExerciseRef, Unit } from '@/db/types'
 import { workoutPath } from '@/lib/paths'
+import { useUnit } from '@/settings/SettingsProvider'
+import { formatE1rm } from '@/workouts/e1rm'
+import { topSetProgression } from '@/workouts/records'
+import { unitLabel } from '@/workouts/units'
 
-function HistoryBlock({ entry }: { entry: ExerciseHistoryEntry }) {
+type HistoryBlockProps = { entry: ExerciseHistoryEntry; e1rm: number | null; unit: Unit }
+
+function HistoryBlock({ entry, e1rm, unit }: HistoryBlockProps) {
   const { workout, sets } = entry
+  const value = e1rm === null ? null : formatE1rm(e1rm, unit)
   const date = new Date(workout.startedAt)
   const pastYear = !isSameYear(date, new Date())
   const line = [format(date, 'EEE'), workout.name, workout.programName]
@@ -20,7 +27,10 @@ function HistoryBlock({ entry }: { entry: ExerciseHistoryEntry }) {
     <li className="border-b border-border">
       <Link
         to={workoutPath(workout.id)}
-        aria-label={`Open workout, ${workout.name}, ${format(date, 'EEE d MMM')}`}
+        aria-label={
+          `Open workout, ${workout.name}, ${format(date, 'EEE d MMM')}` +
+          (value === null ? '' : `, e1RM ${value} ${unitLabel(unit)}`)
+        }
         className="grid grid-cols-[44px_minmax(0,1fr)_16px] gap-2.5 px-4 py-3.5 outline-none hover:bg-foreground/[0.03] focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
       >
         <div className="pt-px text-center">
@@ -35,9 +45,13 @@ function HistoryBlock({ entry }: { entry: ExerciseHistoryEntry }) {
           ) : null}
         </div>
         <div className="min-w-0">
-          {/* The right side of this line is reserved for LG-051's session e1RM (design-system 12d). */}
           <div className="mb-1 flex items-baseline justify-between gap-2 text-[13px] text-muted-foreground">
             <p className="min-w-0 truncate">{line}</p>
+            {value === null ? null : (
+              <p className="shrink-0 whitespace-nowrap">
+                e1RM <span className="font-semibold text-foreground tabular-nums">{value}</span>
+              </p>
+            )}
           </div>
           <ul>
             {sets.map((set) => (
@@ -54,6 +68,7 @@ function HistoryBlock({ entry }: { entry: ExerciseHistoryEntry }) {
 /** Every logged set of one exercise, grouped by workout, newest first (LIB-9; design-system 12d). */
 export function ExerciseHistory({ exerciseRef }: { exerciseRef: ExerciseRef }) {
   const [entries, setEntries] = useState<ExerciseHistoryEntry[] | null>(null)
+  const unit = useUnit()
   const { source, exerciseId } = exerciseRef
 
   useEffect(() => {
@@ -65,6 +80,11 @@ export function ExerciseHistory({ exerciseRef }: { exerciseRef: ExerciseRef }) {
       cancelled = true
     }
   }, [source, exerciseId])
+
+  const e1rmByWorkout = useMemo(
+    () => new Map(topSetProgression(entries ?? []).map((session) => [session.workout.id, session.e1rm])),
+    [entries],
+  )
 
   if (entries === null) return null
 
@@ -82,7 +102,12 @@ export function ExerciseHistory({ exerciseRef }: { exerciseRef: ExerciseRef }) {
   return (
     <ul>
       {entries.map((entry) => (
-        <HistoryBlock key={entry.workout.id} entry={entry} />
+        <HistoryBlock
+          key={entry.workout.id}
+          entry={entry}
+          e1rm={e1rmByWorkout.get(entry.workout.id) ?? null}
+          unit={unit}
+        />
       ))}
     </ul>
   )

@@ -1,46 +1,29 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { format } from 'date-fns'
 import { ArrowDown, ArrowUp, ChevronRight, Equal, Pause, TrendingUp } from 'lucide-react'
-import {
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-  type TooltipContentProps,
-} from 'recharts'
+import { AllSetsChart, E1rmChart, TopSetChart, VolumeChart, rirText, setText } from '@/components/library/ProgressCharts'
+import { SegmentedControl } from '@/components/ui/segmented-control'
 import { workouts } from '@/db/repos'
 import type { ExerciseHistoryEntry } from '@/db/repos'
-import type { ExerciseRef, Set as SetRecord, Unit } from '@/db/types'
+import type { ExerciseRef, Unit } from '@/db/types'
 import { workoutPath } from '@/lib/paths'
 import { useUnit } from '@/settings/SettingsProvider'
+import { formatE1rm } from '@/workouts/e1rm'
 import {
   REP_MAX_ROWS,
   computeRecords,
   formatRecordDate,
   formatRecordWeight,
   progressStatus,
-  topSetProgression,
   type RecordSource,
   type SessionTopSet,
 } from '@/workouts/records'
+import { isBodyweight, progressSessions, type ProgressSession } from '@/workouts/progress'
 import { toDisplay, unitLabel } from '@/workouts/units'
 
 const rowLink =
   'outline-none hover:bg-foreground/[0.03] focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50'
-
-const rirText = (set: SetRecord) => `RIR ${set.rirIsPlus ? '6+' : set.rir}`
-
-/** "100 kg × 6" or "BW × 12", through the one BW rule. */
-function setText(set: SetRecord, unit: Unit): string {
-  const weight = formatRecordWeight(set.weight, unit)
-  return `${weight.value}${weight.unit ? ` ${weight.unit}` : ''} × ${set.reps}`
-}
-
-const e1rmText = (kg: number, unit: Unit) => toDisplay(kg, unit).toFixed(1)
 
 function SectionHeading({ title, sub }: { title: string; sub?: string }) {
   return (
@@ -61,7 +44,7 @@ function StatusBanner({ status, unit }: { status: NonNullable<ReturnType<typeof 
         <span className="font-semibold">{stalling ? 'Stalling' : 'Improving'}</span>{' '}
         <span className="text-muted-foreground">
           {stalling
-            ? `No new best e1RM in the last 3 sessions. Best ${e1rmText(status.best.e1rm!, unit)} ${unitLabel(unit)} on ${format(status.best.workout.startedAt, 'd MMM')}.`
+            ? `No new best e1RM in the last 3 sessions. Best ${formatE1rm(status.best.e1rm!, unit)} ${unitLabel(unit)} on ${format(status.best.workout.startedAt, 'd MMM')}.`
             : 'New best e1RM within the last 3 sessions.'}
         </span>
       </p>
@@ -69,100 +52,81 @@ function StatusBanner({ status, unit }: { status: NonNullable<ReturnType<typeof 
   )
 }
 
-type ChartPoint = { label: string; weight: number; reps: number; session: SessionTopSet }
+type Mode = 'top' | 'e1rm' | 'all' | 'volume'
 
-function ChartTip({ active, payload, unit }: Partial<TooltipContentProps<number, string>> & { unit: Unit }) {
-  if (!active || !payload?.length) return null
-  const { session } = payload[0].payload as ChartPoint
-  return (
-    <div className="rounded-lg border border-border bg-popover px-3 py-2 text-sm tabular-nums shadow-md">
-      <p className="text-[13px] text-muted-foreground">{format(session.workout.startedAt, 'EEE d MMM')}</p>
-      <p className="font-semibold">
-        {setText(session.set, unit)} <span className="font-normal text-muted-foreground">· {rirText(session.set)}</span>
-      </p>
-      <p className="text-[13px] text-muted-foreground">
-        e1RM {session.e1rm === null ? '—' : `${e1rmText(session.e1rm, unit)} ${unitLabel(unit)}`}
-      </p>
-    </div>
-  )
+const MODES: { value: Mode; label: string }[] = [
+  { value: 'top', label: 'Top set' },
+  { value: 'e1rm', label: 'e1RM' },
+  { value: 'all', label: 'All sets' },
+  { value: 'volume', label: 'Volume' },
+]
+
+function modeCaption(mode: Mode, unit: Unit, bodyweight: boolean): string {
+  const label = unitLabel(unit)
+  switch (mode) {
+    case 'top':
+      return 'First working set of each session'
+    case 'e1rm':
+      return bodyweight ? 'Estimated from the top set and its RIR' : `Estimated from the top set and its RIR, ${label}`
+    case 'all':
+      return bodyweight
+        ? 'Every working set, in reps. Top sets are highlighted.'
+        : `Every working set, weight in ${label}. Top sets are highlighted.`
+    case 'volume':
+      return bodyweight
+        ? 'Total reps for all working sets, per session'
+        : `Weight × reps for all working sets, ${label} per session`
+  }
 }
 
-/** Dual-axis by Ji's explicit override (PRD ANA-6): weight on the left, reps on the right. */
-function TopSetChart({ sessions, unit }: { sessions: SessionTopSet[]; unit: Unit }) {
-  const data: ChartPoint[] = sessions.map((session) => ({
-    label: format(session.workout.startedAt, 'd MMM'),
-    weight: toDisplay(session.set.weight, unit),
-    reps: session.set.reps,
-    session,
-  }))
-  const bodyweightOnly = data.every((point) => point.weight === 0)
-  const pad = (lo: number, hi: number, min: number): [number, number] => {
-    const margin = Math.max((hi - lo) * 0.2, min)
-    return [Math.max(0, lo - margin), hi + margin]
+function ChartMessage({ children }: { children: string }) {
+  return <p className="px-4 py-7 text-center text-sm text-muted-foreground">{children}</p>
+}
+
+/** The four-way switch over one history (ANA-7); the chosen mode lives in `?mode=`. */
+function ProgressChart({ sessions, unit }: { sessions: ProgressSession[]; unit: Unit }) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const param = searchParams.get('mode')
+  const mode: Mode = param === 'e1rm' || param === 'all' || param === 'volume' ? param : 'top'
+  const bodyweight = isBodyweight(sessions)
+
+  const select = (next: Mode) => {
+    setSearchParams(
+      (params) => {
+        const updated = new URLSearchParams(params)
+        if (next === 'top') updated.delete('mode')
+        else updated.set('mode', next)
+        return updated
+      },
+      { replace: true },
+    )
   }
-  const axisTick = { fontSize: 12, fill: 'var(--muted-foreground)' }
+
+  const chart = () => {
+    if (mode === 'e1rm' && sessions.every((s) => s.e1rm === null)) {
+      return <ChartMessage>No e1RM for this exercise. It needs a weighted set of 12 reps or fewer.</ChartMessage>
+    }
+    if (sessions.length < 2) return <ChartMessage>Charts start with your second session.</ChartMessage>
+    switch (mode) {
+      case 'top':
+        return <TopSetChart sessions={sessions} unit={unit} />
+      case 'e1rm':
+        return <E1rmChart sessions={sessions} unit={unit} />
+      case 'all':
+        return <AllSetsChart sessions={sessions} unit={unit} bodyweight={bodyweight} />
+      case 'volume':
+        return <VolumeChart sessions={sessions} unit={unit} bodyweight={bodyweight} />
+    }
+  }
 
   return (
-    <div className="px-4">
-      <div className="flex items-center justify-between pb-2 text-[13px] text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="h-0.5 w-4 rounded-full bg-series-weight" />
-          Weight ({unitLabel(unit)})
-        </span>
-        <span className="flex items-center gap-1.5">
-          Reps
-          <span aria-hidden="true" className="h-0.5 w-4 rounded-full bg-series-reps" />
-        </span>
+    <section>
+      <div className="px-4 pt-4">
+        <SegmentedControl aria-label="Chart" value={mode} onValueChange={select} options={MODES} />
+        <p className="mt-3 mb-2 text-[13px] text-muted-foreground">{modeCaption(mode, unit, bodyweight)}</p>
       </div>
-      <div className="h-56" role="img" aria-label="Top set weight and reps for each session, oldest to newest">
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={data} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
-            <CartesianGrid vertical={false} stroke="var(--border)" />
-            <XAxis dataKey="label" tick={axisTick} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={24} />
-            <YAxis
-              yAxisId="weight"
-              orientation="left"
-              width={40}
-              tick={axisTick}
-              tickLine={false}
-              axisLine={false}
-              domain={bodyweightOnly ? [0, 1] : ([lo, hi]: readonly [number, number]) => pad(lo, hi, 1)}
-              ticks={bodyweightOnly ? [0] : undefined}
-              tickFormatter={(value: number) => (bodyweightOnly && value === 0 ? 'BW' : String(Math.round(value * 10) / 10))}
-            />
-            <YAxis
-              yAxisId="reps"
-              orientation="right"
-              width={32}
-              tick={axisTick}
-              tickLine={false}
-              axisLine={false}
-              allowDecimals={false}
-              domain={([lo, hi]: readonly [number, number]) => pad(lo, hi, 1)}
-            />
-            <Tooltip content={<ChartTip unit={unit} />} cursor={{ stroke: 'var(--border)' }} />
-            <Line
-              yAxisId="weight"
-              dataKey="weight"
-              stroke="var(--series-weight)"
-              strokeWidth={2}
-              dot={{ r: 4, fill: 'var(--series-weight)', stroke: 'var(--background)', strokeWidth: 2 }}
-              activeDot={{ r: 5, fill: 'var(--series-weight)', stroke: 'var(--background)', strokeWidth: 2 }}
-              isAnimationActive={false}
-            />
-            <Line
-              yAxisId="reps"
-              dataKey="reps"
-              stroke="var(--series-reps)"
-              strokeWidth={2}
-              dot={{ r: 4, fill: 'var(--series-reps)', stroke: 'var(--background)', strokeWidth: 2 }}
-              activeDot={{ r: 5, fill: 'var(--series-reps)', stroke: 'var(--background)', strokeWidth: 2 }}
-              isAnimationActive={false}
-            />
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
+      {chart()}
+    </section>
   )
 }
 
@@ -188,7 +152,7 @@ function sessionLabel({ workout, set, e1rm, change, newBest }: SessionTopSet, un
     `Open workout, ${workout.name}, ${format(workout.startedAt, 'EEE d MMM')}`,
     setText(set, unit),
     rirText(set),
-    e1rm === null ? 'no e1RM' : `e1RM ${e1rmText(e1rm, unit)} ${unitLabel(unit)}`,
+    e1rm === null ? 'no e1RM' : `e1RM ${formatE1rm(e1rm, unit)} ${unitLabel(unit)}`,
   ]
   if (change !== null) {
     const rounded = displayChange(change, unit)
@@ -216,7 +180,7 @@ function SessionRow({ session, unit }: { session: SessionTopSet; unit: Unit }) {
         </span>
         <span className="text-right">
           <span className="block text-base font-semibold">
-            {session.e1rm === null ? '—' : e1rmText(session.e1rm, unit)}
+            {session.e1rm === null ? '—' : formatE1rm(session.e1rm, unit)}
           </span>
           <span className="flex items-center justify-end gap-1.5">
             {session.newBest ? <span className="text-[13px] font-medium">new best</span> : null}
@@ -303,7 +267,7 @@ function RepMaxGrid({ rows, unit }: { rows: (RecordSource | null)[]; unit: Unit 
   )
 }
 
-/** Top-set e1RM progression, heaviest weight and the 1-12 rep-max grid of one exercise (LG-026; design-system 18). */
+/** Progress charts, sessions, heaviest weight and the 1-12 rep-max grid of one exercise (LG-026; design-system 18). */
 export function ExerciseProgress({ exerciseRef }: { exerciseRef: ExerciseRef }) {
   const [entries, setEntries] = useState<ExerciseHistoryEntry[] | null>(null)
   const unit = useUnit()
@@ -323,7 +287,7 @@ export function ExerciseProgress({ exerciseRef }: { exerciseRef: ExerciseRef }) 
     if (entries === null) return null
     const records = computeRecords(entries)
     if (!records) return { records: null }
-    const sessions = topSetProgression(entries)
+    const sessions = progressSessions(entries)
     return { records, sessions, status: progressStatus(sessions) }
   }, [entries])
 
@@ -344,12 +308,7 @@ export function ExerciseProgress({ exerciseRef }: { exerciseRef: ExerciseRef }) 
   return (
     <div className="pb-8">
       {status ? <StatusBanner status={status} unit={unit} /> : null}
-      {sessions.length >= 2 ? (
-        <section>
-          <SectionHeading title="Top set" sub="first working set of each session" />
-          <TopSetChart sessions={sessions} unit={unit} />
-        </section>
-      ) : null}
+      <ProgressChart sessions={sessions} unit={unit} />
       <section>
         <SectionHeading title="Sessions" sub={`newest first · e1RM in ${unitLabel(unit)}`} />
         <ul>

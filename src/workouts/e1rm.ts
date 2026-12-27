@@ -1,4 +1,5 @@
-import type { Set as SetRecord } from '@/db/types'
+import type { Set as SetRecord, Unit } from '@/db/types'
+import { toDisplay } from '@/workouts/units'
 
 /**
  * LG-051 / ANA-9: RIR-adjusted Epley, in kg. The only derived max in the app
@@ -13,4 +14,9 @@ export function e1rm(set: Pick<SetRecord, 'weight' | 'reps' | 'rir' | 'rirIsPlus
   const effectiveReps = set.reps + set.rir
   if (effectiveReps > 12) return null
   return Math.round(set.weight * (1 + effectiveReps / 30) * 1e6) / 1e6
+}
+
+/** One decimal in the display unit, without the unit label. */
+export function formatE1rm(kg: number, unit: Unit): string {
+  return toDisplay(kg, unit).toFixed(1)
 }

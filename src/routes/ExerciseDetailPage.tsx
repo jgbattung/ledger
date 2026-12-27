@@ -154,7 +154,7 @@ export function ExerciseDetailPage() {
         </div>
       ) : detail ? (
         <>
-          <div className="shrink-0 px-4 pt-0.5 pb-2.5">
+          <div className="mx-auto w-full max-w-2xl shrink-0 px-4 pt-0.5 pb-2.5">
             <h1 className="text-2xl font-semibold text-balance">
               {detail.name}
               {detail.isCustom ? (
@@ -175,7 +175,7 @@ export function ExerciseDetailPage() {
             role="tablist"
             aria-label="Exercise"
             onKeyDown={onKeyDown}
-            className="grid shrink-0 grid-cols-3 border-b border-border"
+            className="mx-auto grid w-full max-w-2xl shrink-0 grid-cols-3 border-b border-border"
           >
             {TABS.map(({ id, label }) => {
               const selected = id === tab
@@ -207,15 +207,17 @@ export function ExerciseDetailPage() {
             role="tabpanel"
             id={panelId(tab)}
             aria-labelledby={tabId(tab)}
-            className="min-h-0 flex-1 overflow-y-auto"
+            className="relative min-h-0 flex-1 overflow-y-auto md:[scrollbar-gutter:stable_both-edges]"
           >
-            {tab === 'info' ? (
-              <InfoPanel detail={detail} />
-            ) : tab === 'history' ? (
-              <ExerciseHistory exerciseRef={detail.ref} />
-            ) : (
-              <ExerciseProgress exerciseRef={detail.ref} />
-            )}
+            <div className="mx-auto max-w-2xl">
+              {tab === 'info' ? (
+                <InfoPanel detail={detail} />
+              ) : tab === 'history' ? (
+                <ExerciseHistory exerciseRef={detail.ref} />
+              ) : (
+                <ExerciseProgress exerciseRef={detail.ref} />
+              )}
+            </div>
           </div>
 
           <ExerciseActionsSheet

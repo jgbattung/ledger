@@ -7,6 +7,8 @@ const DAY = 86_400_000;
 test('search, filter and place in the list survive opening a workout beyond the first 30 rows', async ({
   page,
 }) => {
+  // A cold dev server takes about 10 seconds to serve the first page.
+  test.setTimeout(120_000);
   const newest = new Date(2026, 11, 20, 18).getTime();
   const strength = { id: 'p-strength', name: 'Strength Block' };
   const other = { id: 'p-other', name: 'Other Block' };

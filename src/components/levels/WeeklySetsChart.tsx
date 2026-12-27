@@ -94,7 +94,15 @@ export function WeeklySetsChart({
             axisLine={false}
             height={22}
           />
-          <YAxis width={36} allowDecimals={false} tick={axisTick} tickLine={false} axisLine={false} />
+          <YAxis
+            width={36}
+            allowDecimals={false}
+            // The grid drops lines it measures as too close, without the tick font size.
+            interval={0}
+            tick={axisTick}
+            tickLine={false}
+            axisLine={false}
+          />
           <Tooltip content={<WeekTip />} cursor={false} isAnimationActive={false} />
           <Bar dataKey="sets" maxBarSize={24} radius={[4, 4, 0, 0]} isAnimationActive={false} />
           {showAverage && (

@@ -3,7 +3,7 @@ import { NOW, seedWorkouts } from './levels-helpers';
 import { goOffline } from './workout-loop-helpers';
 
 // Runs against `vite preview` of the prod build (offline-chrome project).
-test('Levels and a muscle page open offline with their weekly bars drawn', async ({ page, context }) => {
+test('Levels and a muscle page open offline with their weekly bars and the year grid drawn', async ({ page, context }) => {
   test.setTimeout(120_000);
   await page.clock.setFixedTime(NOW);
   await goOffline(page, context);
@@ -40,4 +40,24 @@ test('Levels and a muscle page open offline with their weekly bars drawn', async
       expect(fills[2]).not.toBe(fills[0]);
     });
   }
+
+  await test.step('year grid', async () => {
+    await page.goto('/levels');
+    const grid = page.getByRole('img', { name: /^Workout days in 2026: 3\./ });
+    await expect(grid).toBeVisible();
+    // One colour for the workout days, one grey for every other day, future ones included.
+    const colours = await grid.locator('[data-day]').evaluateAll((squares) => {
+      const fills = (trained: boolean) => [
+        ...new Set(
+          squares
+            .filter((square) => square.hasAttribute('data-trained') === trained)
+            .map((square) => getComputedStyle(square).fill),
+        ),
+      ];
+      return { trained: fills(true), other: fills(false) };
+    });
+    expect(colours.trained).toHaveLength(1);
+    expect(colours.other).toHaveLength(1);
+    expect(colours.trained).not.toEqual(colours.other);
+  });
 });

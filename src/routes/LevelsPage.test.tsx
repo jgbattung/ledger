@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '@/App'
 import { ALL_MUSCLES } from '@/components/library/muscleGroups'
-import { sets } from '@/db/repos'
+import { sets, settings, workouts } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
 import { resetAndHydrateCustomExercises } from '@/test/customExercises'
 import { in2026, seedFinishedWorkout } from '@/test/finishedWorkouts'
@@ -24,6 +24,29 @@ const shaded = () =>
 
 const weeksControl = () => screen.queryByRole('radiogroup', { name: 'Weeks' })
 const chart = () => screen.queryByRole('img', { name: /^Working sets a week/ })
+
+/** Local time, for the days outside 2026 and the times to the minute. */
+const at = (year: number, month: number, day: number, hour = 18, minute = 0) =>
+  new Date(year, month - 1, day, hour, minute).getTime()
+
+const yearGrid = (year: number) =>
+  screen.findByRole('img', { name: new RegExp(`^Workout days in ${year}: `) })
+const days = (squares: string) =>
+  [...document.querySelectorAll(squares)].map((square) => square.getAttribute('data-day'))
+const trainedDays = () => days('[data-day][data-trained]')
+
+/** The Consistency line: "1 workout this week · usually 0.5". */
+const thisWeekLine = () =>
+  screen.getByText(
+    (_, element) => element?.tagName === 'P' && /^\d+ workouts? this week/.test(element.textContent ?? ''),
+  )
+
+/** The workouts listed under the year: where each opens, and its text. */
+const workoutRows = () =>
+  [...document.querySelectorAll('a[href^="/workouts/"]')].map((link) => [
+    link.getAttribute('href'),
+    link.textContent?.replace(/^Workout\s*/, 'Workout '),
+  ])
 
 // Thursday. With Monday weeks the current one starts on 21 December.
 const NOW = in2026(12, 24, 20)
@@ -56,6 +79,7 @@ describe('Levels', () => {
       screen.getByRole('group', { name: 'Body map' }),
       screen.getByRole('heading', { name: /^Volume/ }),
       screen.getByRole('heading', { name: 'By muscle' }),
+      screen.getByRole('heading', { name: 'Consistency' }),
       screen.getByRole('heading', { name: /^Exercises/ }),
     ]
     sections.slice(1).forEach((section, i) => {
@@ -135,6 +159,7 @@ describe('Levels', () => {
     expect(weeksControl()).toBeNull()
     expect(chart()).toBeNull()
     expect(document.body).not.toHaveTextContent('on average')
+    expect(thisWeekLine()).toHaveTextContent(/^2 workouts this week$/)
   })
 
   it('keeps the weekly view with an average of 0 when only this week has sets in the window', async () => {
@@ -172,5 +197,136 @@ describe('Levels', () => {
     await user.click(screen.getByRole('link', { name: 'Levels' }))
 
     await openChest(5)
+  })
+
+  it('fills exactly the local days of finished workouts, from 1 January to 31 December of a leap year', async () => {
+    vi.setSystemTime(at(2024, 12, 31, 23, 50))
+    for (const startedAt of [
+      at(2023, 12, 31),
+      at(2024, 1, 1, 0, 30),
+      at(2024, 2, 29, 8),
+      at(2024, 2, 29, 18),
+      // Finished after midnight: it belongs to the day it started.
+      at(2024, 6, 15, 23, 30),
+      at(2024, 12, 31, 22),
+    ]) {
+      await seedFinishedWorkout(startedAt, { 'barbell-bench-press': 1 })
+    }
+    render(<App />)
+
+    expect(await yearGrid(2024)).toHaveAccessibleName(
+      'Workout days in 2024: 4. Jan 1, Feb 1, Mar 0, Apr 0, May 0, Jun 1, Jul 0, Aug 0, Sep 0, Oct 0, Nov 0, Dec 1.',
+    )
+    expect(trainedDays().sort()).toEqual(['2024-01-01', '2024-02-29', '2024-06-15', '2024-12-31'])
+    const drawn = days('[data-day]').sort()
+    expect(new Set(drawn).size).toBe(366)
+    expect(drawn).toHaveLength(366)
+    expect([drawn[0], drawn[365]]).toEqual(['2024-01-01', '2024-12-31'])
+  })
+
+  it.each([
+    {
+      weekStartsOn: 'mon' as const,
+      // 1 January 2026 is a Thursday, 4 January a Sunday.
+      squares: { '2026-01-01': [0, 3], '2026-01-04': [0, 6], '2026-12-31': [52, 3] },
+      line: '1 workout this week · usually 1',
+    },
+    {
+      weekStartsOn: 'sun' as const,
+      squares: { '2026-01-01': [0, 4], '2026-01-04': [1, 0], '2026-12-31': [52, 4] },
+      line: '2 workouts this week · usually 0.5',
+    },
+  ])(
+    'places the days, and counts this week, by weeks starting on $weekStartsOn',
+    async ({ weekStartsOn, squares, line }) => {
+      await settings.getOrInit()
+      await settings.update({ weekStartsOn })
+      // 20 December is a Sunday: last week for Monday weeks, this week for Sunday weeks.
+      for (const day of [8, 20, 22]) {
+        await seedFinishedWorkout(in2026(12, day), { 'barbell-bench-press': 1 })
+      }
+      render(<App />)
+
+      const grid = await yearGrid(2026)
+      const columnAndRow = (day: string) => {
+        const square = grid.querySelector(`[data-day="${day}"]`)
+        return [Number(square?.getAttribute('x')), Number(square?.getAttribute('y'))]
+      }
+      expect(
+        Object.fromEntries(Object.keys(squares).map((day) => [day, columnAndRow(day)])),
+      ).toEqual(squares)
+      expect(thisWeekLine().textContent).toBe(line)
+    },
+  )
+
+  it('opens on the current year without a workout, and the arrows stop at the first and the current year', async () => {
+    vi.setSystemTime(at(2027, 1, 2, 9))
+    const first = at(2025, 11, 10)
+    const latest = in2026(12, 22)
+    await seedFinishedWorkout(first, { 'barbell-bench-press': 1 })
+    await seedFinishedWorkout(in2026(3, 5), { 'barbell-bench-press': 3 })
+    await seedFinishedWorkout(latest, { 'barbell-bench-press': 2 })
+    render(<App />)
+    const user = userEvent.setup()
+
+    expect(await yearGrid(2027)).toBeInTheDocument()
+    const previous = screen.getByRole('button', { name: 'Previous year' })
+    const next = screen.getByRole('button', { name: 'Next year' })
+    expect(screen.getByText('2027')).toBeInTheDocument()
+    expect(days('[data-day]')).toHaveLength(365)
+    expect(trainedDays()).toEqual([])
+    expect(workoutRows()).toEqual([])
+    expect(next).toBeDisabled()
+
+    await user.click(previous)
+    expect(await yearGrid(2026)).toBeInTheDocument()
+    expect(screen.getByText('2026')).toBeInTheDocument()
+    expect(workoutRows()).toEqual([[`/workouts/w${latest}`, 'Workout Tue 22 Dec · 2 sets']])
+    expect(previous).toBeEnabled()
+    expect(next).toBeEnabled()
+
+    await user.click(previous)
+    expect(await yearGrid(2025)).toBeInTheDocument()
+    expect(trainedDays()).toEqual(['2025-11-10'])
+    expect(workoutRows()).toEqual([[`/workouts/w${first}`, 'Workout Mon 10 Nov · 1 set']])
+    expect(previous).toBeDisabled()
+
+    await user.click(next)
+    await user.click(next)
+    expect(await yearGrid(2027)).toBeInTheDocument()
+    expect(next).toBeDisabled()
+  })
+
+  it("lists every workout of the year's latest day, newest first, before a tap", async () => {
+    const morning = in2026(12, 22, 8)
+    const evening = in2026(12, 22, 18)
+    await seedFinishedWorkout(in2026(12, 15), { 'barbell-bench-press': 5 })
+    await seedFinishedWorkout(morning, { 'barbell-bench-press': 3 })
+    await seedFinishedWorkout(evening, { 'barbell-curl': 4 })
+    render(<App />)
+
+    await yearGrid(2026)
+    expect(workoutRows()).toEqual([
+      [`/workouts/w${evening}`, 'Workout Tue 22 Dec · 4 sets'],
+      [`/workouts/w${morning}`, 'Workout Tue 22 Dec · 3 sets'],
+    ])
+  })
+
+  it('shows a workout removed and one added after a visit the next time Levels opens', async () => {
+    await seedFinishedWorkout(in2026(12, 15), { 'barbell-bench-press': 1 })
+    await seedFinishedWorkout(in2026(12, 22), { 'barbell-bench-press': 1 })
+    render(<App />)
+    const user = userEvent.setup()
+    await yearGrid(2026)
+    expect(trainedDays().sort()).toEqual(['2026-12-15', '2026-12-22'])
+
+    await user.click(screen.getByRole('link', { name: 'Workout' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Workout' })).toBeInTheDocument()
+    await workouts.discard(`w${in2026(12, 15)}`)
+    await seedFinishedWorkout(in2026(12, 17), { 'barbell-bench-press': 1 })
+    await user.click(screen.getByRole('link', { name: 'Levels' }))
+
+    await yearGrid(2026)
+    expect(trainedDays().sort()).toEqual(['2026-12-17', '2026-12-22'])
   })
 })

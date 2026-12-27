@@ -1,11 +1,15 @@
-import { useMemo, useRef, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { Consistency } from '@/components/levels/Consistency'
 import { RecordsList } from '@/components/levels/RecordsList'
+import { RollingDaysControl } from '@/components/levels/RollingDaysControl'
+import { RollingSetsChart } from '@/components/levels/RollingSetsChart'
 import { WeeklySetsChart } from '@/components/levels/WeeklySetsChart'
 import { WeeksControl } from '@/components/levels/WeeksControl'
 import { MuscleLegend, MuscleMap } from '@/components/summary/MuscleMap'
+import { SegmentedControl } from '@/components/ui/segmented-control'
+import type { WorkoutSession } from '@/db/repos'
 import type { Muscle } from '@/exercises/types'
 import { musclePath } from '@/lib/paths'
 import { useScrollRestore } from '@/lib/useScrollRestore'
@@ -15,10 +19,12 @@ import {
   formatSets,
   historyByExerciseFrom,
   parseWeeks,
+  rollingVolume,
   roundSets,
   sentenceCase,
   weeklyLevel,
   weeklyVolume,
+  type RollingDays,
   type WeeklyVolume,
   type WeeksWindow,
 } from '@/workouts/analytics'
@@ -26,6 +32,11 @@ import { primaryMusclesOf, type MuscleLevels } from '@/workouts/summary'
 import { useFinishedSessions } from '@/workouts/useFinishedSessions'
 
 type MuscleValue = { muscle: Muscle; value: number }
+
+const VIEWS = [
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'rolling', label: 'Rolling' },
+] as const
 
 /** Most first; ties keep `ALL_MUSCLES` order. */
 const ranked = (values: MuscleValue[]) =>
@@ -60,11 +71,30 @@ function ByMuscle({ rows, weeks }: { rows: MuscleValue[]; weeks: WeeksWindow }) 
   )
 }
 
-/** The map, the weekly volume and the muscle ranking, once a set counts. */
-function Volume({ volume, weeks }: { volume: WeeklyVolume; weeks: WeeksWindow }) {
+/** The map, the volume (weekly or rolling) and the muscle ranking, once a set counts. */
+function Volume({
+  volume,
+  weeks,
+  sessions,
+  now,
+}: {
+  volume: WeeklyVolume
+  weeks: WeeksWindow
+  sessions: WorkoutSession[]
+  now: number
+}) {
+  const [view, setView] = useState<(typeof VIEWS)[number]['value']>('weekly')
+  const [days, setDays] = useState<RollingDays>(7)
   const { fullWeeks, total, muscles } = volume
   // No complete week yet: this week's sets stand in for the averages.
   const firstWeek = fullWeeks === 0
+  const rolling = useMemo(
+    () =>
+      view === 'rolling' && !firstWeek
+        ? rollingVolume(sessions, { days, window: weeks, now, musclesOf: primaryMusclesOf })
+        : null,
+    [view, firstWeek, sessions, days, weeks, now],
+  )
   const values = muscles.map((row) => ({
     muscle: row.muscle,
     value: firstWeek ? row.soFar : row.average,
@@ -73,14 +103,23 @@ function Volume({ volume, weeks }: { volume: WeeklyVolume; weeks: WeeksWindow })
   const levels: MuscleLevels = Object.fromEntries(
     values.map((row) => [row.muscle, weeklyLevel(row.value)]),
   )
-  const thisWeekOnly = firstWeek
-    ? []
-    : ranked(
-        muscles
-          .filter((row) => row.average === 0)
-          .map((row) => ({ muscle: row.muscle, value: row.soFar })),
-      )
-  const untrained = muscles.filter((row) => row.average === 0 && row.soFar === 0)
+  // What By muscle and the lines under it list; the map keeps the weekly values.
+  const listed = rolling
+    ? rolling.muscles.map((row) => ({ muscle: row.muscle, value: row.sets }))
+    : values
+  const thisWeekOnly =
+    firstWeek || rolling
+      ? []
+      : ranked(
+          muscles
+            .filter((row) => row.average === 0)
+            .map((row) => ({ muscle: row.muscle, value: row.soFar })),
+        )
+  const untrained = rolling
+    ? rolling.muscles.filter((row) => row.sets === 0)
+    : muscles.filter((row) => row.average === 0 && row.soFar === 0)
+  // The series ends today, so its last value is the current one.
+  const latest = rolling?.series[rolling.series.length - 1].sets
 
   return (
     <>
@@ -115,6 +154,14 @@ function Volume({ volume, weeks }: { volume: WeeklyVolume; weeks: WeeksWindow })
 
       <section>
         <SectionHeading title="Volume">working sets</SectionHeading>
+        {!firstWeek && (
+          <SegmentedControl
+            aria-label="Volume view"
+            value={view}
+            onValueChange={setView}
+            options={VIEWS}
+          />
+        )}
         {firstWeek ? (
           <p className="mt-1 mb-3 tabular-nums">
             <span className="text-xl font-semibold">{total.soFar}</span>{' '}
@@ -122,6 +169,17 @@ function Volume({ volume, weeks }: { volume: WeeklyVolume; weeks: WeeksWindow })
               {total.soFar === 1 ? 'set' : 'sets'} so far this week
             </span>
           </p>
+        ) : rolling ? (
+          <>
+            <RollingDaysControl days={days} onDaysChange={setDays} />
+            <p className="mt-3 mb-1.5 tabular-nums">
+              <span className="text-xl font-semibold">{latest}</span>{' '}
+              <span className="text-sm text-muted-foreground">
+                {latest === 1 ? 'set' : 'sets'} in the last {days} days
+              </span>
+            </p>
+            <RollingSetsChart days={days} window={weeks} series={rolling.series} />
+          </>
         ) : (
           <>
             <p className="mt-3 mb-1.5 tabular-nums">
@@ -145,7 +203,7 @@ function Volume({ volume, weeks }: { volume: WeeklyVolume; weeks: WeeksWindow })
         )}
 
         <h3 className="pt-4 pb-1 text-base font-semibold">By muscle</h3>
-        <ByMuscle rows={ranked(values)} weeks={weeks} />
+        <ByMuscle rows={ranked(listed)} weeks={weeks} />
         {thisWeekOnly.length > 0 && (
           <p className="pt-2.5 text-[13px]">
             <span className="text-muted-foreground">This week only:</span>{' '}
@@ -212,7 +270,7 @@ export function LevelsPage() {
         </>
       ) : (
         <>
-          <Volume volume={volume} weeks={weeks} />
+          <Volume volume={volume} weeks={weeks} sessions={data.sessions} now={data.now} />
           <Consistency sessions={data.sessions} now={data.now} weekStartsOn={weekStartsOn} />
           <RecordsList groups={groups} />
         </>

@@ -6,6 +6,7 @@ import { in2026 } from '@/test/finishedWorkouts'
 import {
   formatSets,
   historyByExerciseFrom,
+  rollingVolume,
   weeklyLevel,
   weeklyVolume,
   workoutsPerWeek,
@@ -145,6 +146,43 @@ describe('weeklyVolume', () => {
     expect(
       Object.fromEntries(muscles.filter((row) => row.soFar > 0).map((row) => [row.muscle, row.soFar])),
     ).toEqual({ 'upper back': 2, lats: 2 })
+  })
+})
+
+describe('rollingVolume', () => {
+  it('matches a hand count of the last 10 days on every day, with zeros before the first workout', () => {
+    const row = 'bent-over-barbell-row' // Primary upper back and lats.
+    const older = [
+      // Counts up to 26 November, the day before the window.
+      session(in2026(11, 17), [['barbell-bench-press', checked(5)]]),
+      // Counts up to 29 November.
+      session(in2026(11, 20, 23), [[row, checked(3)]]),
+      session(in2026(12, 5, 23), [['barbell-bench-press', checked(4)]]),
+    ]
+    const recent = [
+      // Ten days ago, so out of today's value.
+      session(in2026(12, 14, 23), [['barbell-bench-press', checked(6)]]),
+      session(in2026(12, 15, 0), [
+        [row, [set('a'), set('b'), set('unchecked', { completedAt: undefined })]],
+      ]),
+    ]
+    const rollingOf = (sessions: WorkoutSession[]) =>
+      rollingVolume(sessions, { days: 10, window: 4, now: NOW, musclesOf: primaryMusclesOf })
+    /** One entry a day from 27 November, given as runs of [days, sets]. */
+    const daily = (...runs: [days: number, sets: number][]) =>
+      runs
+        .flatMap(([days, sets]) => Array.from({ length: days }, () => sets))
+        .map((sets, i) => ({ day: in2026(11, 27 + i, 0), sets }))
+
+    const { series, muscles } = rollingOf([...older, ...recent])
+    // 27-29 Nov, 30 Nov-4 Dec, 5-13 Dec, 14 Dec, 15-23 Dec, 24 Dec.
+    expect(series).toEqual(daily([3, 3], [5, 0], [9, 4], [1, 10], [9, 8], [1, 2]))
+    expect(muscles.filter((entry) => entry.sets > 0)).toHaveLength(2)
+    expect(muscles).toContainEqual({ muscle: 'upper back', sets: 2 })
+    expect(muscles).toContainEqual({ muscle: 'lats', sets: 2 })
+
+    // First workout on 14 December.
+    expect(rollingOf(recent).series).toEqual(daily([17, 0], [1, 6], [9, 8], [1, 2]))
   })
 })
 

@@ -3,6 +3,7 @@ import {
   differenceInCalendarWeeks,
   startOfDay,
   startOfWeek,
+  subDays,
   subWeeks,
 } from 'date-fns'
 import { ALL_MUSCLES } from '@/components/library/muscleGroups'
@@ -212,6 +213,60 @@ export function muscleVolume(
         (week) => week.byExercise.find((entry) => exerciseKey(entry.exerciseRef) === key)?.sets ?? 0,
       ),
     })),
+  }
+}
+
+/** The N of the rolling view. */
+export type RollingDays = 7 | 10 | 14 | 28
+
+export type RollingVolume = {
+  /** Every day of the window, oldest first, today last: counted sets in the `days` days ending that day. */
+  series: { day: number; sets: number }[]
+  /** All muscles in `ALL_MUSCLES` order: sets in the last `days` days. */
+  muscles: { muscle: Muscle; sets: number }[]
+}
+
+/**
+ * Working sets over the last `days` calendar days, for every day of the last
+ * `window` weeks. Sets count as in `weeklyVolume`; workouts older than the
+ * window still count in its first days.
+ */
+export function rollingVolume(
+  sessions: WorkoutSession[],
+  {
+    days,
+    window,
+    now,
+    musclesOf,
+  }: { days: RollingDays; window: WeeksWindow; now: number; musclesOf: MusclesOf },
+): RollingVolume {
+  const length = window * 7
+  // Counted sets by age in calendar days, which days of 23 or 25 hours do not skew.
+  const byAge = new Array<number>(length + days - 1).fill(0)
+  const byMuscle: Partial<Record<Muscle, number>> = {}
+
+  for (const { workout, exercises } of sessions) {
+    const age = differenceInCalendarDays(now, workout.startedAt)
+    if (age < 0 || age >= byAge.length) continue
+    for (const { exercise, sets } of exercises) {
+      const count = sets.filter(isCountedSet).length
+      byAge[age] += count
+      if (age >= days) continue
+      for (const muscle of musclesOf(exercise.exerciseRef)) {
+        byMuscle[muscle] = (byMuscle[muscle] ?? 0) + count
+      }
+    }
+  }
+
+  return {
+    series: Array.from({ length }, (_, index) => {
+      const age = length - 1 - index
+      return {
+        day: startOfDay(subDays(now, age)).getTime(),
+        sets: byAge.slice(age, age + days).reduce((sum, count) => sum + count, 0),
+      }
+    }),
+    muscles: ALL_MUSCLES.map((muscle) => ({ muscle, sets: byMuscle[muscle] ?? 0 })),
   }
 }
 

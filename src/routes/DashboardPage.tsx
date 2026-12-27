@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { programs, WorkoutInProgressError, type ProgramTree } from '@/db/repos'
 import { BackupBanner } from '@/components/dashboard/BackupBanner'
 import { DashboardWidgets } from '@/components/dashboard/DashboardWidgets'
+import { useDashboardLayout } from '@/components/dashboard/widgets'
 import { CompletionBanner } from '@/components/programs/CompletionBanner'
 import { UpNextCard } from '@/components/programs/UpNextCard'
 import { buttonVariants } from '@/components/ui/button'
@@ -39,6 +40,7 @@ export function DashboardPage() {
   const { workout } = useInProgressWorkout()
   const data = useFinishedSessions()
   const { settings } = useSettings()
+  const { layout } = useDashboardLayout()
   const weekStartsOn = settings?.weekStartsOn
   const column = useRef<HTMLDivElement>(null)
   // The widgets wait for the card above them; the card never waits for the history.
@@ -126,7 +128,15 @@ export function DashboardPage() {
           />
         </>
       )}
-      {widgets && <DashboardWidgets {...widgets} />}
+      {widgets &&
+        layout &&
+        (layout.length === 0 ? (
+          <p className="py-9 text-center text-sm text-muted-foreground">
+            No widgets on your dashboard.
+          </p>
+        ) : (
+          <DashboardWidgets layout={layout} {...widgets} />
+        ))}
     </div>
   )
 }

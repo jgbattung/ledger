@@ -160,8 +160,10 @@ export type Photo = BaseRecord & {
   thumbnailBlob?: Blob
 }
 
-/** Widget configuration for the dashboard; owning story (later) tightens this. */
-export type WidgetConfig = Record<string, unknown>
+/** One Dashboard widget below today's card (LG-072); each type at most once. */
+export type WidgetConfig =
+  | { type: 'consistency' | 'volume' | 'records' | 'muscles' | 'recent' }
+  | { type: 'exercise'; exerciseRef: ExerciseRef }
 
 export type Settings = BaseRecord & {
   id: 'settings'
@@ -172,6 +174,8 @@ export type Settings = BaseRecord & {
   theme: Theme
   weekStartsOn: WeekStart
   dashboardWidgets: WidgetConfig[]
+  /** When the layout was first changed. The defaults show while it is unset. */
+  dashboardCustomizedAt?: number
   backup: {
     lastExportAt?: number
     reminderSnoozedUntil?: number

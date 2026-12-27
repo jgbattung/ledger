@@ -6,7 +6,7 @@ import { WeeklySetsChart } from '@/components/levels/WeeklySetsChart'
 import { YearGrid } from '@/components/levels/YearGrid'
 import { setText } from '@/components/library/ProgressCharts'
 import type { WorkoutSession } from '@/db/repos'
-import type { WeekStart } from '@/db/types'
+import type { WeekStart, WidgetConfig } from '@/db/types'
 import { levelsPath, workoutPath } from '@/lib/paths'
 import { exerciseName } from '@/programs/model'
 import { useUnit } from '@/settings/SettingsProvider'
@@ -134,13 +134,18 @@ function RecordsWidget({ sessions }: WidgetProps) {
   )
 }
 
-/** The default widgets below today's card, all from one read of the history (LG-071). */
-export function DashboardWidgets(props: WidgetProps) {
-  return (
-    <>
-      <ConsistencyWidget {...props} />
-      <VolumeWidget {...props} />
-      <RecordsWidget {...props} />
-    </>
-  )
+/** The widgets below today's card, all from one read of the history (LG-071, LG-072). */
+export function DashboardWidgets({ layout, ...props }: WidgetProps & { layout: WidgetConfig[] }) {
+  return layout.map((widget) => {
+    switch (widget.type) {
+      case 'consistency':
+        return <ConsistencyWidget key={widget.type} {...props} />
+      case 'volume':
+        return <VolumeWidget key={widget.type} {...props} />
+      case 'records':
+        return <RecordsWidget key={widget.type} {...props} />
+      default:
+        return null
+    }
+  })
 }

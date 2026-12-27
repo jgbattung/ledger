@@ -23,7 +23,7 @@ export function ProgramFilterSheet({
 }: ProgramFilterSheetProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent>
+      <SheetContent className="mx-auto max-w-[560px]">
         <SheetHeader>
           <SheetTitle>Program</SheetTitle>
         </SheetHeader>

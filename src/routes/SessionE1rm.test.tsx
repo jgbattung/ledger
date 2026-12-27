@@ -40,8 +40,8 @@ async function start(ids: string[]) {
   await store().start(programId, tree.days[0].day.id)
 }
 
-/** A finished bench workout with one checked set of `weight` kg x 5 at RIR 1. */
-async function seedBench(id: string, daysAgo: number, weight: number) {
+/** A finished workout, of bench by default, with one checked set of `weight` kg x 5 at RIR 1. */
+async function seedBench(id: string, daysAgo: number, weight: number, exerciseId = BENCH) {
   const base = { createdAt: 1, updatedAt: 1, deletedAt: null }
   const startedAt = Date.now() - daysAgo * DAY
   await db.workouts.put({
@@ -57,7 +57,7 @@ async function seedBench(id: string, daysAgo: number, weight: number) {
     id: `${id}-e`,
     workoutId: id,
     orderIndex: 0,
-    exerciseRef: ref(BENCH),
+    exerciseRef: ref(exerciseId),
   })
   await db.sets.put({
     ...base,
@@ -226,6 +226,17 @@ describe('session: e1RM beside the exercise name', () => {
     // The set table was on screen before the history arrived.
     expect(seen.some((text) => text.includes('Barbell Bench Press') && !text.includes('e1RM'))).toBe(true)
     expect(seen.filter((text) => text.includes('first time'))).toEqual([])
+  })
+
+  it("shows the new exercise's last session after a swap", async () => {
+    await seedBench('bench', 2, 100)
+    await seedBench('squat', 3, 150, 'barbell-squat')
+    await start([BENCH])
+    renderSession()
+    await screen.findByText('e1RM 120.0 kg, last session')
+
+    await act(() => store().swap(store().exercises[0].exercise.id, ref('barbell-squat'), 'keep'))
+    expect(await screen.findByText('e1RM 180.0 kg, last session')).toBeInTheDocument()
   })
 
   it('shows the e1RM the finished session gets, also when the exercise is in the workout twice', async () => {

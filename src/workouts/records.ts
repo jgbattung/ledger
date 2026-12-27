@@ -78,6 +78,9 @@ export type SessionTopSet = {
 
 const isCounted = (set: SetRecord) => isCountedSet(set) && set.reps >= 1
 
+/** The set that stands for an exercise in a session: the first counted one with a rep. */
+export const firstCountedSet = (sets: SetRecord[]) => sets.find(isCounted)
+
 /**
  * One entry per session (workout), oldest first: the first working set of the
  * exercise and its e1RM. A workout holding the exercise twice counts its
@@ -94,7 +97,7 @@ export function topSetProgression(history: ExerciseHistoryEntry[]): SessionTopSe
   for (const { workout, sets } of [...firstByWorkout.values()].sort(
     (a, b) => a.workout.startedAt - b.workout.startedAt,
   )) {
-    const set = sets.find(isCounted)
+    const set = firstCountedSet(sets)
     if (!set) continue
     const value = e1rm(set)
     sessions.push({

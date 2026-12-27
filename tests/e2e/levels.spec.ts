@@ -82,3 +82,43 @@ test('a By muscle row opens the muscle, its exercises open Progress, and Back re
   await expect(page.getByRole('radio', { name: '8 weeks' })).toBeChecked();
   await expect.poll(() => scroller.evaluate((main) => main.scrollTop)).toBe(left);
 });
+
+test('a tap on a day without a workout selects the nearest workout day of that year, and its row opens the workout', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(NOW);
+  await page.goto('/workout');
+  await page.getByRole('heading', { name: 'Workout', exact: true }).waitFor();
+  await seedWorkouts(page, [
+    { day: '2025-12-30', sets: { 'barbell-bench-press': 1 } },
+    { day: '2026-02-10', sets: { 'barbell-bench-press': 2 } },
+    { day: '2026-12-08', sets: { 'barbell-bench-press': 3 } },
+    { day: '2026-12-15', sets: { 'barbell-bench-press': 4 } },
+    { day: '2026-12-22', sets: { 'barbell-bench-press': 5 } },
+  ]);
+  await page.goto('/levels');
+  const grid = page.getByRole('img', { name: /^Workout days in 2026: 4\./ });
+  await expect(grid).toBeVisible();
+  const rows = page.locator('a[href^="/workouts/"]');
+  await expect(rows).toHaveText([/Tue 22 Dec · 5 sets$/]);
+
+  const tap = async (day: string) => {
+    const square = grid.locator(`[data-day="${day}"]`);
+    await square.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    const box = (await square.boundingBox())!;
+    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    if ((page.viewportSize()?.width ?? 0) <= 400) await page.touchscreen.tap(...at);
+    else await page.mouse.click(...at);
+  };
+  // 30 December 2025 is nearer, but it is not in the year shown.
+  await tap('2026-01-01');
+  await expect(rows).toHaveText([/Tue 10 Feb · 2 sets$/]);
+  await tap('2026-12-13');
+  await expect(rows).toHaveText([/Tue 15 Dec · 4 sets$/]);
+  await tap('2026-12-10');
+  await expect(rows).toHaveText([/Tue 8 Dec · 3 sets$/]);
+
+  await rows.click();
+  await expect(page).toHaveURL(/\/workouts\/2026-12-08$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Workout' })).toBeVisible();
+});

@@ -80,6 +80,16 @@ export function heatStep(sets: number): HeatStep {
   return 3
 }
 
+/** The body map's fill level per muscle; a muscle left out is step 0. */
+export type MuscleLevels = Partial<Record<Muscle, HeatStep>>
+
+/** One workout's levels, from its working sets per muscle. */
+export function heatLevels(setsByMuscle: Partial<Record<Muscle, number>>): MuscleLevels {
+  return Object.fromEntries(
+    Object.entries(setsByMuscle).map(([muscle, sets]) => [muscle, heatStep(sets)]),
+  )
+}
+
 export type SetRuns = {
   /** "L/R " when the exercise is unilateral. */
   prefix?: string

@@ -1,85 +1,67 @@
-import type { CSSProperties } from 'react'
-import { BACK, CENTRE, FRONT, HEAD, SILHOUETTE, type Region } from '@/components/library/bodyPaths'
-import { ALL_MUSCLES } from '@/components/library/muscleGroups'
+import { BODY } from '@/components/library/bodyPaths'
+import { BodyRegions } from '@/components/library/BodyRegions'
+import { ALL_MUSCLES, type BodyView } from '@/components/library/muscleGroups'
 import { cn } from '@/lib/utils'
 import type { Muscle } from '@/exercises/types'
-import { heatStep, type HeatStep } from '@/workouts/summary'
+import type { HeatStep, MuscleLevels } from '@/workouts/summary'
 
 /**
- * Front and back body heat map (design-system 14). Each primary muscle is
- * filled by the working sets that hit it: --heat-0 (none) through --heat-3.
- * Decorative: WorkedMuscles carries the exact counts as text.
+ * Front and back body heat map (design-system 14). Each muscle is filled at the
+ * level the caller gives it: --heat-0 (none) through --heat-3. Decorative: the
+ * caller carries the exact numbers as text.
  */
 
 export type SetsByMuscle = Partial<Record<Muscle, number>>
 
-const BODY_STYLE: CSSProperties = { fill: 'var(--heat-body)' }
-
-const regionStyle = (step: HeatStep): CSSProperties => ({
-  fill: `var(--heat-${step})`,
-  stroke: 'var(--background)',
-  strokeWidth: 0.8,
-})
-
 function Figure({
-  regions,
-  setsByMuscle,
+  view,
+  levels,
   className,
 }: {
-  regions: Region[]
-  setsByMuscle: SetsByMuscle
+  view: BodyView
+  levels: MuscleLevels
   className?: string
 }) {
   return (
     <svg
-      viewBox="10 2 80 198"
+      viewBox={`${BODY[view].x + 44} 90 640 1266`}
       aria-hidden="true"
       focusable="false"
       className={cn('block w-auto', className)}
     >
-      <ellipse cx={HEAD.cx} cy={HEAD.cy} rx={HEAD.rx} ry={HEAD.ry} style={BODY_STYLE} />
-      <path d={SILHOUETTE} style={BODY_STYLE} />
-      <path d={SILHOUETTE} style={BODY_STYLE} transform={CENTRE} />
-      {regions.map(({ muscle, d }) => {
-        const step = muscle ? heatStep(setsByMuscle[muscle] ?? 0) : 0
-        const style = regionStyle(step)
-        return (
-          <g
-            key={muscle ?? d}
-            data-muscle={muscle ?? undefined}
-            data-heat={muscle ? step : undefined}
-          >
-            <path d={d} style={style} />
-            <path d={d} style={style} transform={CENTRE} />
-          </g>
-        )
-      })}
+      <BodyRegions
+        view={view}
+        muscleProps={(muscle) => {
+          const step = levels[muscle] ?? 0
+          return { style: { fill: `var(--heat-${step})` }, 'data-heat': step }
+        }}
+      />
     </svg>
   )
 }
 
 export function MuscleMap({
-  setsByMuscle,
+  levels,
   showViewLabels = false,
-  figureClassName = 'h-[232px]',
+  figureClassName = 'h-[260px]',
   className,
 }: {
-  setsByMuscle: SetsByMuscle
+  levels: MuscleLevels
   /** "Front" / "Back" captions under the figures. */
   showViewLabels?: boolean
   /** Height of each figure; the width follows the viewBox. */
   figureClassName?: string
   className?: string
 }) {
-  const views = [
-    { label: 'Front', regions: FRONT },
-    { label: 'Back', regions: BACK },
+  const views: { label: string; view: BodyView }[] = [
+    { label: 'Front', view: 'front' },
+    { label: 'Back', view: 'back' },
   ]
   return (
     <div className={cn('grid grid-cols-2 justify-items-center gap-1', className)}>
-      {views.map(({ label, regions }) => (
-        <div key={label} className="flex flex-col items-center">
-          <Figure regions={regions} setsByMuscle={setsByMuscle} className={figureClassName} />
+      {views.map(({ label, view }) => (
+        <div key={view} className="flex flex-col items-center">
+          <Figure view={view} levels={levels} className={figureClassName} />
           {showViewLabels && (
             <span className="mt-0.5 text-center text-xs text-muted-foreground">{label}</span>
           )}

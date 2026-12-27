@@ -14,6 +14,7 @@ import { unitLabel } from '@/workouts/units'
 import {
   formatDuration,
   formatVolume,
+  heatLevels,
   primaryMusclesOf,
   summarizeWorkout,
 } from '@/workouts/summary'
@@ -102,7 +103,7 @@ export function WorkoutSummaryPage() {
           ) : null}
         </div>
 
-        <MuscleMap setsByMuscle={summary.setsByMuscle} showViewLabels className="mx-4 mt-5" />
+        <MuscleMap levels={heatLevels(summary.setsByMuscle)} showViewLabels className="mx-4 mt-5" />
         {summary.workingSets > 0 ? (
           <>
             <MuscleLegend className="mx-4 mt-2.5" />

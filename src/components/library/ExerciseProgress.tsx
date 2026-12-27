@@ -17,6 +17,7 @@ import type { ExerciseHistoryEntry } from '@/db/repos'
 import type { ExerciseRef, Set as SetRecord, Unit } from '@/db/types'
 import { workoutPath } from '@/lib/paths'
 import { useUnit } from '@/settings/SettingsProvider'
+import { formatE1rm } from '@/workouts/e1rm'
 import {
   REP_MAX_ROWS,
   computeRecords,
@@ -40,8 +41,6 @@ function setText(set: SetRecord, unit: Unit): string {
   return `${weight.value}${weight.unit ? ` ${weight.unit}` : ''} × ${set.reps}`
 }
 
-const e1rmText = (kg: number, unit: Unit) => toDisplay(kg, unit).toFixed(1)
-
 function SectionHeading({ title, sub }: { title: string; sub?: string }) {
   return (
     <h2 className="px-4 pt-6 pb-1.5 text-lg font-semibold">
@@ -61,7 +60,7 @@ function StatusBanner({ status, unit }: { status: NonNullable<ReturnType<typeof 
         <span className="font-semibold">{stalling ? 'Stalling' : 'Improving'}</span>{' '}
         <span className="text-muted-foreground">
           {stalling
-            ? `No new best e1RM in the last 3 sessions. Best ${e1rmText(status.best.e1rm!, unit)} ${unitLabel(unit)} on ${format(status.best.workout.startedAt, 'd MMM')}.`
+            ? `No new best e1RM in the last 3 sessions. Best ${formatE1rm(status.best.e1rm!, unit)} ${unitLabel(unit)} on ${format(status.best.workout.startedAt, 'd MMM')}.`
             : 'New best e1RM within the last 3 sessions.'}
         </span>
       </p>
@@ -81,7 +80,7 @@ function ChartTip({ active, payload, unit }: Partial<TooltipContentProps<number,
         {setText(session.set, unit)} <span className="font-normal text-muted-foreground">· {rirText(session.set)}</span>
       </p>
       <p className="text-[13px] text-muted-foreground">
-        e1RM {session.e1rm === null ? '—' : `${e1rmText(session.e1rm, unit)} ${unitLabel(unit)}`}
+        e1RM {session.e1rm === null ? '—' : `${formatE1rm(session.e1rm, unit)} ${unitLabel(unit)}`}
       </p>
     </div>
   )
@@ -188,7 +187,7 @@ function sessionLabel({ workout, set, e1rm, change, newBest }: SessionTopSet, un
     `Open workout, ${workout.name}, ${format(workout.startedAt, 'EEE d MMM')}`,
     setText(set, unit),
     rirText(set),
-    e1rm === null ? 'no e1RM' : `e1RM ${e1rmText(e1rm, unit)} ${unitLabel(unit)}`,
+    e1rm === null ? 'no e1RM' : `e1RM ${formatE1rm(e1rm, unit)} ${unitLabel(unit)}`,
   ]
   if (change !== null) {
     const rounded = displayChange(change, unit)
@@ -216,7 +215,7 @@ function SessionRow({ session, unit }: { session: SessionTopSet; unit: Unit }) {
         </span>
         <span className="text-right">
           <span className="block text-base font-semibold">
-            {session.e1rm === null ? '—' : e1rmText(session.e1rm, unit)}
+            {session.e1rm === null ? '—' : formatE1rm(session.e1rm, unit)}
           </span>
           <span className="flex items-center justify-end gap-1.5">
             {session.newBest ? <span className="text-[13px] font-medium">new best</span> : null}

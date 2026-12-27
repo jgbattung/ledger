@@ -51,16 +51,13 @@ export function HistoryPage() {
 
   // As in `useSearchParamsFilters`: the input owns the query, the URL mirrors it.
   const [query, setQueryState] = useState(() => searchParams.get('q') ?? '')
-  const setParam = (name: 'q' | 'program', value: string | null) =>
-    setSearchParams(
-      (params) => {
-        const next = new URLSearchParams(params)
-        if (value) next.set(name, value)
-        else next.delete(name)
-        return next
-      },
-      { replace: true },
-    )
+  // Built from the browser's URL: the router's params lag behind it while a render is pending.
+  const setParam = (name: 'q' | 'program', value: string | null) => {
+    const next = new URLSearchParams(window.location.search)
+    if (value) next.set(name, value)
+    else next.delete(name)
+    setSearchParams(next, { replace: true })
+  }
   const setQuery = (value: string) => {
     setQueryState(value)
     setParam('q', value)

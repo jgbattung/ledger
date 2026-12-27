@@ -144,6 +144,17 @@ describe('Customize', () => {
     )
     await expectRows(['Weekly volume'])
   })
+
+  // Minimizing a workout opens the last tab's address, Customize included.
+  it('goes to the Dashboard on Done when another page is behind Customize', async () => {
+    window.history.pushState({}, '', '/workout')
+    window.history.pushState({}, '', '/?customize=1')
+    render(<App />)
+    await press(userEvent.setup(), 'Done')
+
+    expect(await screen.findByRole('button', { name: 'Customize dashboard' })).toBeInTheDocument()
+    expect(window.location.pathname + window.location.search).toBe('/')
+  })
 })
 
 describe('Choosing the exercise', () => {

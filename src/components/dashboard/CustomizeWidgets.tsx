@@ -113,7 +113,7 @@ export function CustomizeWidgets({
       ) : null}
 
       <Sheet open={addOpen} onOpenChange={onAddOpenChange}>
-        <SheetContent aria-describedby={undefined}>
+        <SheetContent aria-describedby={undefined} className="mx-auto max-w-[560px]">
           <SheetHeader className="h-[52px] py-0 pr-1">
             <SheetTitle className="font-semibold">Add widget</SheetTitle>
           </SheetHeader>
@@ -147,6 +147,7 @@ export function CustomizeWidgets({
         confirmLabel="Remove"
         cancelLabel="Cancel"
         tone="quiet"
+        className="mx-auto max-w-[560px]"
         onConfirm={() => {
           save(without('exercise'))
           setRemoval((current) => ({ ...current, open: false }))

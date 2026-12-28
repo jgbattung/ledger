@@ -26,6 +26,8 @@ type ConfirmSheetProps = {
   pending?: boolean
   /** Disables only the confirm button, which takes a muted fill. */
   confirmDisabled?: boolean
+  /** Classes for the sheet itself, such as a width cap. */
+  className?: string
 }
 
 const BUTTON =
@@ -43,11 +45,13 @@ export function ConfirmSheet({
   children,
   pending,
   confirmDisabled,
+  className,
 }: ConfirmSheetProps) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
+        className={className}
         onOpenAutoFocus={(event) => {
           // Never land focus on a destructive confirm.
           if (tone === 'destructive') {

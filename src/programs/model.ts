@@ -177,11 +177,16 @@ export function programTreeToDraft(tree: ProgramTree): ProgramDraft {
   }
 }
 
-/** Display name for a ref. Custom refs read the in-memory store, deleted rows
- * included, so a deleted exercise keeps its real name. */
+/** The exercise's name, `undefined` when it cannot be found. Custom refs read
+ * the in-memory store, deleted rows included. */
+export function findExerciseName(ref: ExerciseRef): string | undefined {
+  if (ref.source === 'db') return getExerciseById(ref.exerciseId)?.name
+  return getCustomExercise(ref.exerciseId)?.name
+}
+
+/** Display name for a ref. A deleted exercise keeps its real name. */
 export function exerciseName(ref: ExerciseRef): string {
-  if (ref.source === 'db') return getExerciseById(ref.exerciseId)?.name ?? 'Custom exercise'
-  return getCustomExercise(ref.exerciseId)?.name ?? 'Custom exercise'
+  return findExerciseName(ref) ?? 'Custom exercise'
 }
 
 /** True only for a custom ref whose row has been soft-deleted. */

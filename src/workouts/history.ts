@@ -65,26 +65,32 @@ export function historyPrograms(
 }
 
 /**
- * A name matches when every word of the query is a substring of it, so partly
- * typed words match. All words must be found in the same name: the workout's
- * or one exercise's. An empty query matches everything.
+ * Whether every word of the query is a substring of the name, so partly typed
+ * words match. An empty query matches everything.
+ */
+export function matchesName(name: string, query: string): boolean {
+  const target = normalize(name)
+  return normalize(query)
+    .split(' ')
+    .every((word) => target.includes(word))
+}
+
+/**
+ * All words of the query must be found in the same name: the workout's or one
+ * exercise's.
  */
 export function searchHistory(
   entries: HistoryEntry[],
   query: string,
   programId: string | null,
 ): HistoryResult[] {
-  const normalized = normalize(query)
-  const words = normalized ? normalized.split(' ') : []
-  const matches = (name: string) => {
-    const target = normalize(name)
-    return words.every((word) => target.includes(word))
-  }
+  const empty = !normalize(query)
+  const matches = (name: string) => matchesName(name, query)
 
   return entries.flatMap((entry) => {
     const { workout } = entry.session
     if (programId && workout.programId !== programId) return []
-    if (words.length === 0) return [{ entry, matchedExercises: [] }]
+    if (empty) return [{ entry, matchedExercises: [] }]
     const matchedExercises = entry.exerciseNames.filter(matches)
     return matchedExercises.length > 0 || matches(workout.name)
       ? [{ entry, matchedExercises }]

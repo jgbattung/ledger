@@ -38,6 +38,11 @@ describe('dataTransfer.restoreSnapshot', () => {
     await settings.update({
       unit: 'lb',
       theme: 'dark',
+      dashboardWidgets: [
+        { type: 'records' },
+        { type: 'exercise', exerciseRef: { source: 'custom', exerciseId: 'c1' } },
+      ],
+      dashboardCustomizedAt: 5,
       sync: { autoSyncEnabled: true, lastSyncedAt: 7, lastPulledAt: { programs: 8 } },
     })
     snapshot = await dataTransfer.exportSnapshot()

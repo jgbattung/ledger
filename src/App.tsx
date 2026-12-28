@@ -31,6 +31,7 @@ import { WorkoutSummaryPage } from '@/routes/WorkoutSummaryPage'
 import { WorkoutEditAddPickerPage } from '@/routes/WorkoutEditAddPickerPage'
 import { WorkoutEditPage } from '@/routes/WorkoutEditPage'
 import { WorkoutSharePage } from '@/routes/WorkoutSharePage'
+import { WidgetExercisePage } from '@/routes/WidgetExercisePage'
 
 function createAppRouter() {
   return createBrowserRouter(
@@ -59,6 +60,7 @@ function createAppRouter() {
           <Route path="programs/:programId/days/:dayId" element={<DayPage />} />
           <Route path="programs/:programId/complete" element={<ProgramCompletePage />} />
           <Route path="history" element={<HistoryPage />} />
+          <Route path="dashboard/exercise" element={<WidgetExercisePage />} />
           <Route path="levels/muscles/:muscle" element={<MusclePage />} />
           <Route path="session" element={<SessionPage />} />
           <Route path="session/swap/:workoutExerciseId" element={<SwapPickerPage />} />

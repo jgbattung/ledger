@@ -46,9 +46,16 @@ export async function releases(temp: string) {
   }
 
   let directory = a;
+  let connected = true;
+  const unexpected: string[] = [];
   const server = createServer(async (req, res) => {
+    if (!connected) {
+      unexpected.push(req.url!);
+      req.socket.destroy();
+      return;
+    }
     const path = new URL(req.url!, 'http://localhost').pathname;
-    const file = path === '/' ? '/index.html' : path;
+    const file = req.headers.accept?.includes('text/html') ? '/index.html' : path;
     const target = resolve(directory, '.' + file);
     if (!target.startsWith(directory + sep)) return res.writeHead(404).end();
     try {
@@ -70,6 +77,9 @@ export async function releases(temp: string) {
     origin: 'http://127.0.0.1:' + address.port,
     previous, candidate, identity,
     deploy() { directory = b; },
+    disconnect() { connected = false; },
+    reconnect() { connected = true; },
+    unexpected,
     close() { server.close(); },
   };
 }

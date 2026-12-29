@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { releases } from './upgrade-builds';
-import { goOffline, logFirstSet, readStore, seedActiveProgram } from './workout-loop-helpers';
+import { downloadBackup, restore } from './backup-helpers';
+import { snapshot } from './launch-storage';
+import {
+  doneFromSummary, finishPartial, goOffline, logFirstSet, readStore, seedActiveProgram,
+} from './workout-loop-helpers';
 
 async function rememberClient(page: Page, revision: string) {
   await expect(page.locator('meta[name="release"]')).toHaveAttribute('content', revision);
@@ -28,19 +32,34 @@ async function expectWaiting(page: Page) {
   });
 }
 
-test('an installed update waits while a workout is open', async ({ playwright }, info) => {
+async function expectNext(page: Page, workoutId: string) {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 2, name: 'Pull A' })).toBeVisible();
+  await expect(page.getByText('Cycle 2 of 4')).toBeVisible();
+  await page.goto('/history');
+  const links = page.locator('a[href^="/workouts/"]');
+  await expect(links).toHaveCount(1);
+  await expect(links).toHaveAttribute('href', '/workouts/' + workoutId);
+  await expect(links).toContainText('Push A');
+  await links.click();
+  await expect(page.getByText(/60 kg × 8/).first()).toBeVisible();
+}
+
+test('an installed update waits and recovers a workout offline and from file', async ({ playwright, browser }, info) => {
   const temp = await mkdtemp(join(tmpdir(), 'ledger-update-'));
   try {
     const builds = await releases(temp);
     try {
-      const context = await playwright.chromium.launchPersistentContext(join(temp, 'installed'), {
+      const events = [`A ${builds.previous}`, `B ${builds.candidate} (built ${builds.identity})`];
+      const launch = (offline: boolean) => playwright.chromium.launchPersistentContext(join(temp, 'installed'), {
         baseURL: builds.origin, viewport: info.project.use.viewport, isMobile: true, hasTouch: true,
-        userAgent: info.project.use.userAgent,
+        userAgent: info.project.use.userAgent, offline, acceptDownloads: true,
       });
+      let context = await launch(false);
       try {
         const page = context.pages()[0];
         await goOffline(page, context);
-        await seedActiveProgram(page);
+        await seedActiveProgram(page, { currentCycleIndex: 1, targetCycleCount: 4 });
         await page.goto('/');
         await page.getByRole('button', { name: 'Start workout' }).click();
         await logFirstSet(page);
@@ -55,6 +74,7 @@ test('an installed update waits while a workout is open', async ({ playwright },
         await page.evaluate(async () => (await navigator.serviceWorker.ready).update().then(() => undefined));
         await expectWaiting(page);
         await expectWaiting(second);
+        events.push('A controls both windows, B installed and waiting');
         await second.close();
         await expectWaiting(page);
         await expect(note).toHaveValue('Elbows');
@@ -65,7 +85,73 @@ test('an installed update waits while a workout is open', async ({ playwright },
         ).toBe(true);
         await expect(page.getByRole('checkbox', { name: 'Mark set 1 not done' }).first()).toBeChecked();
         await expectWaiting(page);
+        const { stores: active } = await snapshot(page);
+        const [workout] = active.workouts;
+        const [checked] = active.sets.filter(row => row.completedAt != null);
+        expect(checked).toMatchObject({ weight: 60, reps: 8 });
+        expect(active.workoutExercises).toContainEqual(expect.objectContaining({
+          id: checked.workoutExerciseId, workoutId: workout.id, notes: 'Elbows tucked',
+        }));
+        events.push('One A window, B still waiting, checked set and note persisted');
+        await page.close();
+        await context.close();
+
+        builds.disconnect();
+        context = await launch(true);
+        const cold = context.pages()[0];
+        const response = await cold.goto('/');
+        expect(response?.fromServiceWorker()).toBe(true);
+        expect(await cold.evaluate(() => navigator.onLine)).toBe(false);
+        await rememberClient(cold, builds.identity);
+        expect(builds.unexpected).toEqual([]);
+        events.push('B controlled the offline cold document, zero origin requests');
+        await cold.getByRole('link', { name: 'Open workout, Push A' }).click();
+        await expect(cold.getByRole('button', { name: 'Set 1 weight in kilograms' })).toHaveText('60');
+        await expect(cold.getByRole('checkbox', { name: 'Mark set 1 not done' })).toBeChecked();
+        await expect(cold.getByRole('textbox', { name: 'Exercise note' }).first()).toHaveValue('Elbows tucked');
+        const resumed = (await snapshot(cold)).stores;
+        expect(resumed.workouts).toEqual(active.workouts);
+        expect(resumed.sets).toEqual(active.sets);
+        expect(resumed.workoutExercises).toEqual(active.workoutExercises);
+        await finishPartial(cold);
+        await doneFromSummary(cold);
+        await expectNext(cold, workout.id);
+        const { stores: finished } = await snapshot(cold);
+        expect(finished.workouts).toEqual([expect.objectContaining({ id: workout.id, status: 'finished' })]);
+        expect(finished.sets.filter(row => row.deletedAt == null)).toEqual([
+          expect.objectContaining({ id: checked.id, completedAt: checked.completedAt, weight: 60, reps: 8 }),
+        ]);
+        expect(finished.programs).toMatchObject([{
+          id: workout.programId, completedDayIds: [workout.programDayId], currentDayIndex: 1, currentCycleIndex: 1,
+        }]);
+        expect(finished.settings).toEqual(active.settings);
+        events.push(`Finished ${workout.id} once, set ${checked.id}, 60 kg × 8, cycle 2 of 4, Pull A next`);
+        await cold.goto('/more/data');
+        const backup = await downloadBackup(cold);
+        expect(builds.unexpected).toEqual([]);
+        await context.close();
+
+        builds.reconnect();
+        context = await browser.newContext({ baseURL: builds.origin });
+        const clean = await context.newPage();
+        await clean.goto('/more/data');
+        expect(await readStore(clean, 'workouts')).toEqual([]);
+        const reload = clean.waitForEvent('load');
+        await restore(clean, backup);
+        await reload;
+        await expectNext(clean, workout.id);
+        const restored = (await snapshot(clean)).stores;
+        for (const table of ['programs', 'programDays', 'programExercises', 'workouts', 'workoutExercises', 'sets']) {
+          expect(restored[table]).toEqual(finished[table]);
+        }
+        const settings = finished.settings[0];
+        expect(restored.settings).toEqual([{
+          ...settings, backup: { ...settings.backup, lastExportAt: JSON.parse(backup).exportedAt },
+          sync: { ...settings.sync, lastPulledAt: {} },
+        }]);
+        events.push('Independent profile restored matching history, settings, program, exercises and sets');
       } finally {
+        await info.attach('upgrade', { body: events.join('\n'), contentType: 'text/plain' });
         await context.close();
       }
     } finally {

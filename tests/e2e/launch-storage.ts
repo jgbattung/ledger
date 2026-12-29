@@ -40,10 +40,10 @@ export async function provision(page: Page, schema: Schema, rows: Record<string,
 }
 
 // Read a single native transaction, including media bytes, without the app's backup codec.
-export async function snapshot(page: Page) {
-  return page.evaluate(async () => {
+export async function snapshot(page: Page, readerVersion?: number) {
+  return page.evaluate(async version => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('ledger');
+      const request = indexedDB.open('ledger', version);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -66,5 +66,5 @@ export async function snapshot(page: Page) {
     }));
     db.close();
     return { version: db.version, stores: Object.fromEntries(entries) };
-  });
+  }, readerVersion);
 }

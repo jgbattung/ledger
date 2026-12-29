@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { openDatabase } from '@/db/repos/openDatabase'
 import { APP_NAME } from './config/app'
 import { useCustomExerciseStore } from '@/stores/customExerciseStore'
 
@@ -12,6 +13,13 @@ document.title = APP_NAME
 navigator.storage?.persist?.().catch(() => {})
 
 async function boot() {
+  try {
+    await openDatabase()
+  } catch (error) {
+    console.error('Could not open local workout data', error)
+    return
+  }
+
   // Dev-only seeded environments (`npm run dev:seed`). Vite replaces the mode
   // statically, so this branch and its import are dropped from production builds.
   const mode = import.meta.env.MODE

@@ -71,3 +71,34 @@ export async function doneFromSummary(page: Page) {
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page).toHaveURL(/\/$/);
 }
+
+export async function logFirstSet(page: Page) {
+  // Log set 1 with the pad and check it.
+  const pad = page.getByRole('group', { name: 'Number pad' });
+  await page.getByRole('button', { name: 'Set 1 weight in kilograms' }).click();
+  await pad.getByRole('button', { name: '6', exact: true }).click();
+  await pad.getByRole('button', { name: '0', exact: true }).click();
+  await pad.getByRole('button', { name: 'Next', exact: true }).click();
+  await pad.getByRole('button', { name: '8', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide keypad' }).click();
+  await page.getByRole('checkbox', { name: 'Mark set 1 done' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Mark set 1 not done' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  // Writes go through to IndexedDB in the background; wait for the stamp.
+  await expect
+    .poll(async () =>
+      (await readStore<{ completedAt?: number }>(page, 'sets')).some((s) => s.completedAt != null),
+    )
+    .toBe(true);
+}
+
+export async function finishPartial(page: Page) {
+  await page.getByRole('button', { name: 'Workout menu' }).click();
+  await page.getByRole('button', { name: 'Finish workout' }).click();
+  await page
+    .getByRole('dialog', { name: /Finish with \d+ sets not done\?/ })
+    .getByRole('button', { name: 'Finish workout' })
+    .click();
+}

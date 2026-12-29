@@ -14,7 +14,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // Let open workout windows keep their worker until the last client closes.
+      registerType: 'prompt',
       // Precache the built app shell plus every vendored exercise image
       // (LG-004); the exercise JSON itself rides inside the JS bundle,
       // which globPatterns already covers via the js extension.

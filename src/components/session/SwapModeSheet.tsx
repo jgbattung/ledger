@@ -1,3 +1,4 @@
+import { FieldError } from '@/components/ui/field-error'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 
@@ -16,6 +17,7 @@ export function SwapModeSheet({
   fromName,
   keepSummary,
   busy,
+  error,
   onChoose,
 }: {
   open: boolean
@@ -24,6 +26,8 @@ export function SwapModeSheet({
   fromName: string
   keepSummary: string | null
   busy?: boolean
+  /** Why the last choice did not go through. */
+  error?: string | null
   onChoose: (mode: 'keep' | 'reset') => void
 }) {
   return (
@@ -52,6 +56,7 @@ export function SwapModeSheet({
           >
             Reset targets
           </button>
+          <FieldError alert className="mt-0" message={error} />
         </div>
       </SheetContent>
     </Sheet>

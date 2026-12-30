@@ -2,7 +2,7 @@ import { db } from '@/db/ledger'
 import { newId, now } from '@/db/ids'
 import { createRepo } from '@/db/repos/base'
 import { markDirty } from '@/db/repos/syncState'
-import { workouts } from '@/db/repos/workouts'
+import { workouts, type WorkoutSession } from '@/db/repos/workouts'
 import { BLANK_SET, prefillFor } from '@/workouts/model'
 import { warmupCount, warmupSetFields } from '@/workouts/warmups'
 import type { ExerciseRef, Unit, WorkoutExercise } from '@/db/types'
@@ -191,10 +191,15 @@ export const workoutExercises = {
    * Swaps the exercise (LOG-10). Only allowed while none of its sets are
    * checked. `swappedFrom` always holds the originally planned exercise.
    * `reset` also clears the targets snapshot and resets the set values, pre-filled
-   * row by row from the new exercise's last session (LIB-10).
+   * row by row from the new exercise's last session (LIB-10). Returns the
+   * swapped exercise with its live rows, as `loadSession` shapes one.
    */
-  async swap(id: string, newRef: ExerciseRef, mode: SwapMode): Promise<void> {
-    await db.transaction(
+  async swap(
+    id: string,
+    newRef: ExerciseRef,
+    mode: SwapMode,
+  ): Promise<WorkoutSession['exercises'][number]> {
+    return db.transaction(
       'rw',
       [db.workoutExercises, db.sets, db.workouts, db.settings, db.syncState],
       async () => {
@@ -234,6 +239,15 @@ export const workoutExercises = {
         const { unit, defaultCount } = await warmupPrefs()
         const firstWeight = ordered.length > 0 ? (await db.sets.get(ordered[0].id))?.weight ?? 0 : 0
         await insertWarmups(id, firstWeight, warmupCount(undefined, defaultCount), unit, timestamp)
+      }
+
+      const after = (await db.sets.where('workoutExerciseId').equals(id).toArray())
+        .filter((set) => set.deletedAt == null)
+        .sort((a, b) => a.orderIndex - b.orderIndex)
+      return {
+        exercise: next,
+        sets: after.filter((set) => set.type !== 'warmup'),
+        warmups: after.filter((set) => set.type === 'warmup'),
       }
       },
     )

@@ -162,6 +162,11 @@ let retrying: Promise<boolean> | null = null
 let discarding: Promise<void> | null = null
 /** L/R and warm-up count changes waiting for new rows of their exercise to be saved. */
 const waitingChanges = new Set<Promise<void>>()
+/**
+ * Exercises with a Reset targets swap that has not settled. `edit` is the last
+ * edit of a working set made meanwhile, `null` with none.
+ */
+const pendingResets = new Map<string, { edit: SaveEdit | null }>()
 /** Bumped on every clear, so a write that ends later changes nothing. */
 let generation = 0
 let inflightHydrate: Promise<void> | null = null
@@ -216,6 +221,25 @@ function unjournalSavedNote(key: string) {
   unjournalNote(key)
 }
 
+/** Every field a set edit can write; an absent one removes it from the row. */
+const loggedFields = ({
+  weight,
+  reps,
+  partialReps,
+  unilateral,
+  rir,
+  rirIsPlus,
+  completedAt,
+}: SetRecord): SetFields => ({
+  weight,
+  reps,
+  partialReps,
+  unilateral,
+  rir,
+  rirIsPlus,
+  completedAt,
+})
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Could not save')
 
 const writeNoteText = (entry: NoteEntry) =>
@@ -266,6 +290,7 @@ function clearQueue() {
   retrying = null
   discarding = null
   waitingChanges.clear()
+  pendingResets.clear()
   for (const timer of noteTimers.values()) clearTimeout(timer)
   noteTimers.clear()
   pendingNotes.clear()
@@ -441,6 +466,20 @@ export const useSessionStore = create<SessionState>((set, get) => {
     changes: Array<[string, SetFields]>,
     removal = false,
   ) => {
+    const reset = removal ? undefined : pendingResets.get(workoutExerciseId)
+    if (reset) {
+      // The reset may overwrite this edit: queue every working set whole, so it
+      // is valid whatever the reset wrote.
+      const working =
+        get().exercises.find((item) => item.exercise.id === workoutExerciseId)?.sets ?? []
+      if (changes.some(([id]) => working.some((row) => row.id === id))) {
+        reset.edit = edit
+        changes = [
+          ...changes,
+          ...working.map((row): [string, SetFields] => [row.id, loggedFields(row)]),
+        ]
+      }
+    }
     const last = list[list.length - 1]
     let entry: SetEntry
     if (!removal && last?.kind === 'set' && last.running === 0) entry = last
@@ -495,11 +534,11 @@ export const useSessionStore = create<SessionState>((set, get) => {
    * Re-reads the in-progress workout from Dexie, keeping focus where possible.
    * For the workout already in memory, the list on screen says which exercises it
    * holds and in what order, and their rows and notes win: they may be ahead of
-   * the disk. Only the exercises in `added` are new from disk, and the swapped
-   * one takes the disk's rows. Returns false, changing nothing, when the workout
-   * was finished, discarded or replaced while an add or swap was being read.
+   * the disk. Only the exercises in `added` are new from disk. Returns false,
+   * changing nothing, when the workout was finished, discarded or replaced while
+   * an add was being read.
    */
-  async function refresh(changed?: { added?: string[]; swappedId?: string }) {
+  async function refresh(changed?: { added: string[] }) {
     const started = generation
     const workout = await workouts.getInProgress()
     const session = workout && (await workouts.loadSession(workout.id))
@@ -515,15 +554,11 @@ export const useSessionStore = create<SessionState>((set, get) => {
     if (!sameWorkout) clearQueue()
     let exercises = session.exercises
     if (sameWorkout) {
-      const merged = state.exercises.map((kept) => {
-        const stored = session.exercises.find((entry) => entry.exercise.id === kept.exercise.id)
-        if (!stored || kept.exercise.id !== changed?.swappedId) return kept
-        return { ...stored, exercise: { ...stored.exercise, notes: kept.exercise.notes } }
-      })
+      const merged = [...state.exercises]
       const position = (id: string) => merged.findIndex((entry) => entry.exercise.id === id)
       session.exercises.forEach((stored, index) => {
         const id = stored.exercise.id
-        if (!changed?.added?.includes(id) || position(id) >= 0) return
+        if (!changed?.added.includes(id) || position(id) >= 0) return
         const before = session.exercises
           .slice(0, index)
           .findLast((entry) => position(entry.exercise.id) >= 0)
@@ -713,6 +748,44 @@ export const useSessionStore = create<SessionState>((set, get) => {
     }))
     if (changes.length > 0) {
       queueSets(exerciseEdit('L/R change', workoutExerciseId), workoutExerciseId, changes)
+    }
+  }
+
+  /**
+   * Puts a stored swap on screen. Notes and order stay as in memory, and a Keep
+   * swap writes no sets, so those stay too. A reset brings its own rows, unless
+   * a working set was edited meanwhile: then the sets on screen are saved again.
+   */
+  const applySwap = (swapped: SessionExercise, previous: SetRecord[], mode: SwapMode) => {
+    const id = swapped.exercise.id
+    const kept = get().exercises.find((entry) => entry.exercise.id === id)
+    if (!kept) return
+    const reset = mode === 'reset' ? pendingResets.get(id) : undefined
+    const next: SessionExercise = {
+      exercise: {
+        ...swapped.exercise,
+        notes: kept.exercise.notes,
+        orderIndex: kept.exercise.orderIndex,
+      },
+      sets:
+        !reset || reset.edit
+          ? kept.sets
+          : swapped.sets.filter((row) => kept.sets.some((shown) => shown.id === row.id)),
+      warmups: reset ? swapped.warmups : kept.warmups,
+    }
+    set((state) => ({
+      exercises: state.exercises.map((entry) => (entry.exercise.id === id ? next : entry)),
+      previousByExercise: { ...state.previousByExercise, [id]: previous },
+      pad: null,
+      openSwipeSetId: null,
+    }))
+    // A flush may have saved the edit before the reset overwrote it.
+    if (reset?.edit && kept.sets.length > 0) {
+      queueSets(
+        reset.edit,
+        id,
+        kept.sets.map((row): [string, SetFields] => [row.id, loggedFields(row)]),
+      )
     }
   }
 
@@ -1018,10 +1091,11 @@ export const useSessionStore = create<SessionState>((set, get) => {
       const change = () => {
         inserting = changeWarmupCount(workoutExerciseId, count, unit)
       }
-      // A second count change must see every row of the first.
-      if (pendingWarmups(workoutExerciseId)) {
-        await afterQueued(() => pendingWarmups(workoutExerciseId) !== undefined, change)
-      } else change()
+      // A second count change must see every row of the first, and a reset replaces them.
+      const blocked = () =>
+        pendingResets.has(workoutExerciseId) || pendingWarmups(workoutExerciseId) !== undefined
+      if (blocked()) await afterQueued(blocked, change)
+      else change()
       await inserting
     },
 
@@ -1053,32 +1127,47 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
     async addSet(workoutExerciseId) {
       if (get().saveIssue && !(await retrySave())) return
-      await enqueue(
-        exerciseEdit('New set', workoutExerciseId),
-        async () => {
-          const created = await sets.add(workoutExerciseId)
-          set((state) => ({
-            exercises: state.exercises.map((entry) =>
-              entry.exercise.id === workoutExerciseId
-                ? { ...entry, sets: [...entry.sets, created] }
-                : entry,
-            ),
-          }))
+      const add = () =>
+        enqueue(
+          exerciseEdit('New set', workoutExerciseId),
+          async () => {
+            const created = await sets.add(workoutExerciseId)
+            set((state) => ({
+              exercises: state.exercises.map((entry) =>
+                entry.exercise.id === workoutExerciseId
+                  ? { ...entry, sets: [...entry.sets, created] }
+                  : entry,
+              ),
+            }))
+          },
+          { addFor: workoutExerciseId },
+        )
+      if (!pendingResets.has(workoutExerciseId)) {
+        await add()
+        return
+      }
+      let adding: Promise<boolean> | undefined
+      await afterQueued(
+        () => pendingResets.has(workoutExerciseId),
+        () => {
+          // The exercise may have been removed during the wait.
+          if (get().exercises.some((entry) => entry.exercise.id === workoutExerciseId)) {
+            adding = add()
+          }
         },
-        { addFor: workoutExerciseId },
       )
+      await adding
     },
 
     setUnilateral(workoutExerciseId, on) {
-      if (!addQueued(workoutExerciseId)) {
+      // The new row must be in memory before a conversion is queued, or it would miss
+      // it; a reset would overwrite the converted rows.
+      const blocked = () => pendingResets.has(workoutExerciseId) || addQueued(workoutExerciseId)
+      if (!blocked()) {
         convertUnilateral(workoutExerciseId, on)
         return
       }
-      // The new row must be in memory before a conversion is queued, or it would miss it.
-      void afterQueued(
-        () => addQueued(workoutExerciseId),
-        () => convertUnilateral(workoutExerciseId, on),
-      )
+      void afterQueued(blocked, () => convertUnilateral(workoutExerciseId, on))
     },
 
     removeSet(setId) {
@@ -1107,14 +1196,29 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     async swap(workoutExerciseId, newRef, mode) {
-      if (get().saveIssue && !(await retrySave())) return false
-      const swapped = await enqueue(
-        exerciseEdit('Exercise swap', workoutExerciseId),
-        () => workoutExercises.swap(workoutExerciseId, newRef, mode),
-        { once: true },
-      )
-      if (swapped) await refresh({ swappedId: workoutExerciseId })
-      return swapped
+      if (pendingResets.has(workoutExerciseId)) return false
+      const reset = mode === 'reset' ? { edit: null } : undefined
+      if (reset) pendingResets.set(workoutExerciseId, reset)
+      try {
+        if (get().saveIssue && !(await retrySave())) return false
+        const workoutId = get().workout?.id
+        if (!workoutId) return false
+        return await enqueue(
+          exerciseEdit('Exercise swap', workoutExerciseId),
+          async () => {
+            const started = generation
+            // Read first: once the swap is stored, memory must follow in one step.
+            const previous = await workouts.previousSets(newRef, workoutId)
+            const swapped = await workoutExercises.swap(workoutExerciseId, newRef, mode)
+            if (started === generation) applySwap(swapped, previous, mode)
+          },
+          { once: true },
+        )
+      } finally {
+        if (reset && pendingResets.get(workoutExerciseId) === reset) {
+          pendingResets.delete(workoutExerciseId)
+        }
+      }
     },
 
     toggleAddPick(ref) {

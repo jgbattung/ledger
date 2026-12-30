@@ -60,6 +60,9 @@ test('an installed update waits and recovers a workout offline and from file', a
         const page = context.pages()[0];
         await goOffline(page, context);
         await seedActiveProgram(page, { currentCycleIndex: 1, targetCycleCount: 4 });
+        await page.goto('/more/settings');
+        await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click();
+        await expect(page.locator('html')).toHaveClass(/\bdark\b/);
         await page.goto('/');
         await page.getByRole('button', { name: 'Start workout' }).click();
         await logFirstSet(page);
@@ -86,6 +89,7 @@ test('an installed update waits and recovers a workout offline and from file', a
         await expect(page.getByRole('checkbox', { name: 'Mark set 1 not done' }).first()).toBeChecked();
         await expectWaiting(page);
         const { stores: active } = await snapshot(page);
+        expect(active.settings).toMatchObject([{ theme: 'dark' }]);
         const [workout] = active.workouts;
         const [checked] = active.sets.filter(row => row.completedAt != null);
         expect(checked).toMatchObject({ weight: 60, reps: 8 });
@@ -103,6 +107,7 @@ test('an installed update waits and recovers a workout offline and from file', a
         expect(response?.fromServiceWorker()).toBe(true);
         expect(await cold.evaluate(() => navigator.onLine)).toBe(false);
         await rememberClient(cold, builds.identity);
+        await expect(cold.locator('html')).toHaveClass(/\bdark\b/);
         expect(builds.unexpected).toEqual([]);
         events.push('B controlled the offline cold document, zero origin requests');
         await cold.getByRole('link', { name: 'Open workout, Push A' }).click();
@@ -140,6 +145,7 @@ test('an installed update waits and recovers a workout offline and from file', a
         await restore(clean, backup);
         await reload;
         await expectNext(clean, workout.id);
+        await expect(clean.locator('html')).toHaveClass(/\bdark\b/);
         const restored = (await snapshot(clean)).stores;
         for (const table of ['programs', 'programDays', 'programExercises', 'workouts', 'workoutExercises', 'sets']) {
           expect(restored[table]).toEqual(finished[table]);

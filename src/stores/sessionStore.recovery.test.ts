@@ -75,6 +75,7 @@ const realAdd = sets.add
 const realAddWarmup = sets.addWarmup
 const realWorkoutNotes = workouts.setNotes
 const realDiscard = workouts.discard
+const realPause = workouts.pause
 
 const failedEdit = (label: string) => () =>
   expect(store().saveIssue).toMatchObject({ status: 'failed', edit: { label } })
@@ -585,6 +586,59 @@ describe('sessionStore - failed writes (LG-074)', () => {
       const stored = (await workouts.loadSession(store().workout!.id))!.exercises[0].warmups
       expect(stored).toHaveLength(5)
       expect(logged(store().exercises[0].warmups)).toEqual(logged(stored))
+    })
+
+    describe('the alert after an unsaved edit was dropped with its exercise', () => {
+      /** Leaves a timer write running, so every later edit waits behind it. */
+      async function startWithPauseRunning() {
+        const [bench, fly] = await startPush()
+        const pause = vi.spyOn(workouts, 'pause')
+        const timer = hold(pause, realPause)
+        store().pause()
+        await until(() => expect(pause).toHaveBeenCalledTimes(1))
+        return { bench, fly, timer, patchMany: vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota()) }
+      }
+
+      async function expectFlyNamedUntilSaved(
+        { fly, patchMany }: Awaited<ReturnType<typeof startWithPauseRunning>>,
+      ) {
+        const edit = {
+          label: 'Set 2',
+          workoutExerciseId: fly.exercise.id,
+          exerciseRef: { source: 'db', exerciseId: 'fly' },
+        }
+        await until(() => expect(store().saveIssue).toEqual({ status: 'failed', edit }))
+        patchMany.mockClear()
+        const write = hold(patchMany, realPatchMany)
+        const retry = store().retrySave()
+        await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+        expect(store().saveIssue).toEqual({ status: 'retrying', edit })
+        write.pass()
+        expect(await retry).toBe(true)
+
+        await coldReopen()
+        expect(store().exercises.map((entry) => entry.exercise.id)).toEqual([fly.exercise.id])
+        expect(store().exercises[0].sets.map((row) => row.reps)).toEqual([0, 9])
+      }
+
+      it('names the edit left in the batch they shared', async () => {
+        const run = await startWithPauseRunning()
+        type(run.bench.sets[0].id, 'reps', '8')
+        type(run.fly.sets[1].id, 'reps', '9')
+        void store().removeExercise(run.bench.exercise.id)
+        run.timer.pass()
+        await expectFlyNamedUntilSaved(run)
+      })
+
+      it('names a later edit whose background flush is rejected', async () => {
+        const run = await startWithPauseRunning()
+        type(run.bench.sets[0].id, 'reps', '8')
+        void store().removeExercise(run.bench.exercise.id)
+        type(run.fly.sets[1].id, 'reps', '9')
+        store().flushPending()
+        run.timer.pass()
+        await expectFlyNamedUntilSaved(run)
+      })
     })
 
     describe('edits made while a warm-up count change is unfinished', () => {

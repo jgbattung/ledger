@@ -7,7 +7,7 @@ import { workoutExercises } from '@/db/repos/workoutExercises'
 import type { ExerciseRef, Set as SetRecord } from '@/db/types'
 import { useSessionStore } from '@/stores/sessionStore'
 import { __resetRestTimerForTests, useRestTimerStore } from '@/stores/restTimerStore'
-import { seedProgram } from '@/workouts/test-fixtures'
+import { exercise, seedProgram } from '@/workouts/test-fixtures'
 import type { PadKey } from '@/workouts/model'
 
 /** The recovery contract of the store (LG-074). */
@@ -49,10 +49,14 @@ async function until(check: () => unknown) {
 type Gate = { pass: () => void; fail: () => void }
 const gates: Gate[] = []
 
-/** Parks the next call of a repo write until the test lets it commit or rejects it. */
+/**
+ * Parks the next call of a repo write until the test lets it commit or rejects it.
+ * With `committed` it writes first, and only its result waits.
+ */
 function hold<A extends unknown[], R>(
   spy: MockInstance<(...args: A) => Promise<R>>,
   real: (...args: A) => Promise<R>,
+  committed = false,
 ): Gate {
   let pass = () => {}
   let fail = () => {}
@@ -62,8 +66,9 @@ function hold<A extends unknown[], R>(
   })
   opened.catch(() => {})
   spy.mockImplementationOnce(async (...args: A) => {
+    const result = committed ? await real(...args) : undefined
     await opened
-    return real(...args)
+    return committed ? (result as R) : real(...args)
   })
   const gate = { pass, fail }
   gates.push(gate)
@@ -79,6 +84,7 @@ const realPause = workouts.pause
 const realLoadSession = workouts.loadSession
 const realInsert = workoutExercises.insert
 const realSwap = workoutExercises.swap
+const realPreviousSets = workouts.previousSets
 
 const failedEdit = (label: string) => () =>
   expect(store().saveIssue).toMatchObject({ status: 'failed', edit: { label } })
@@ -743,6 +749,181 @@ describe('sessionStore - failed writes (LG-074)', () => {
           expect(store().exercises).toEqual([])
         },
       )
+    })
+
+    describe('a set edited while its exercise is being swapped', () => {
+      const CURL: ExerciseRef = { source: 'db', exerciseId: 'curl' }
+
+      /**
+       * Two unchecked sets of 8 reps, saved, and a swap to curl held before it is
+       * written, or with `stored` after it is on disk but not yet on screen.
+       */
+      async function startSwap(
+        mode: 'keep' | 'reset',
+        { unilateral = false, stored = false } = {},
+      ) {
+        const seeded = await seedProgram([exercise('bench', { workingSets: 2 }), exercise('fly')])
+        await store().start(seeded.programId, seeded.pushId)
+        const { id } = store().exercises[0].exercise
+        if (unilateral) store().setUnilateral(id, true)
+        for (const row of store().exercises[0].sets) {
+          type(row.id, 'reps', '8', unilateral ? 'L' : undefined)
+          if (unilateral) type(row.id, 'reps', '8', 'R')
+        }
+        await store().flushNotes()
+        const [bench] = store().exercises
+        const swap = vi.spyOn(workoutExercises, 'swap')
+        const write = hold(swap, realSwap, stored)
+        const swapped = store().swap(id, CURL, mode)
+        await until(() => expect(swap).toHaveBeenCalledTimes(1))
+        return { id, bench, write, swapped }
+      }
+
+      const view = () => {
+        const [{ exercise: row, sets: working, warmups }] = store().exercises
+        return { name: row.exerciseRef.exerciseId, sets: logged(working), warmups: logged(warmups) }
+      }
+      const reps = () => store().exercises[0].sets.map((row) => row.reps)
+
+      async function expectSameAfterReopening() {
+        const before = view()
+        await coldReopen()
+        expect(view()).toEqual(before)
+      }
+
+      it('keeps the edit on screen and through Retry after Keep targets', async () => {
+        const { bench, write, swapped } = await startSwap('keep')
+        type(bench.sets[0].id, 'reps', '9')
+        vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+        write.pass()
+        expect(await swapped).toBe(true)
+
+        await until(failedEdit('Set 1'))
+        expect(view().name).toBe('curl')
+        expect(reps()).toEqual([9, 8])
+        expect(await store().retrySave()).toBe(true)
+        expect(view().name).toBe('curl')
+        expect(reps()).toEqual([9, 8])
+        await expectSameAfterReopening()
+      })
+
+      it.each([
+        ['normal sets', false],
+        ['L/R sets', true],
+      ])('keeps every working set and takes the new warm-ups after Reset targets: %s', async (_, unilateral) => {
+        const { bench, write, swapped } = await startSwap('reset', { unilateral })
+        type(bench.sets[0].id, 'reps', '9', unilateral ? 'L' : undefined)
+        const onScreen = logged(store().exercises[0].sets)
+        vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+        write.pass()
+        expect(await swapped).toBe(true)
+
+        await until(failedEdit('Set 1'))
+        const failed = view()
+        expect(failed.name).toBe('curl')
+        expect(failed.sets).toEqual(onScreen)
+        expect(isLR(store().exercises[0].sets)).toEqual([unilateral, unilateral])
+        if (!unilateral) expect(reps()).toEqual([9, 8])
+        const old = bench.warmups.map((row) => row.id)
+        expect(failed.warmups).toHaveLength(2)
+        expect(failed.warmups.filter((row) => old.includes(row.id))).toEqual([])
+        expect(await store().retrySave()).toBe(true)
+        expect(view()).toEqual(failed)
+        await expectSameAfterReopening()
+      })
+
+      it('keeps an edit a background flush saved before the reset was written', async () => {
+        const seeded = await seedProgram([exercise('bench', { workingSets: 2 }), exercise('fly')])
+        await store().start(seeded.programId, seeded.pushId)
+        const [bench] = store().exercises
+        for (const row of bench.sets) type(row.id, 'reps', '8')
+        await store().flushNotes()
+        const previousSets = vi.spyOn(workouts, 'previousSets')
+        const read = hold(previousSets, realPreviousSets)
+        const swapped = store().swap(bench.exercise.id, CURL, 'reset')
+        await until(() => expect(previousSets).toHaveBeenCalledTimes(1))
+        type(bench.sets[0].id, 'reps', '9')
+        store().flushPending()
+        await until(async () => expect((await onDisk(0)).map((row) => row.reps)).toEqual([9, 8]))
+        read.pass()
+        expect(await swapped).toBe(true)
+        await store().flushNotes()
+
+        expect(store().saveIssue).toBeNull()
+        expect(view().name).toBe('curl')
+        expect(reps()).toEqual([9, 8])
+        await expectSameAfterReopening()
+      })
+
+      it('keeps the check of a set edited and checked during a reset', async () => {
+        const { bench, write, swapped } = await startSwap('reset')
+        type(bench.sets[0].id, 'reps', '9')
+        store().toggleComplete(bench.sets[0].id, 'kg')
+        const { completedAt } = store().exercises[0].sets[0]
+        expect(completedAt).toBeTypeOf('number')
+        write.pass()
+        expect(await swapped).toBe(true)
+        await store().flushNotes()
+
+        expect(store().saveIssue).toBeNull()
+        expect(reps()).toEqual([9, 8])
+        expect(store().exercises[0].sets.map((row) => row.completedAt)).toEqual([completedAt, undefined])
+        await expectSameAfterReopening()
+      })
+
+      it('keeps a check a background flush writes onto the rows just reset', async () => {
+        const { bench, write, swapped } = await startSwap('reset', { stored: true })
+        await until(async () => expect((await onDisk(0)).map((row) => row.reps)).toEqual([0, 0]))
+        store().toggleComplete(bench.sets[0].id, 'kg')
+        store().flushPending()
+        await until(async () => expect((await onDisk(0))[0].completedAt).toBeTypeOf('number'))
+        write.pass()
+        expect(await swapped).toBe(true)
+        await store().flushNotes()
+
+        expect(store().saveIssue).toBeNull()
+        expect(reps()).toEqual([8, 8])
+        expect(store().exercises[0].sets[0].completedAt).toBeTypeOf('number')
+        await expectSameAfterReopening()
+      })
+
+      it('a reset with no edit meanwhile still resets every set', async () => {
+        const { bench, write, swapped } = await startSwap('reset')
+        write.pass()
+        expect(await swapped).toBe(true)
+
+        expect(view().name).toBe('curl')
+        expect(store().exercises[0].sets.map((row) => row.id)).toEqual(bench.sets.map((row) => row.id))
+        expect(reps()).toEqual([0, 0])
+        await expectSameAfterReopening()
+      })
+
+      it('Add set, L/R and the warm-up count tapped during a reset apply to the reset exercise', async () => {
+        const { id, write, swapped } = await startSwap('reset')
+        const added = store().addSet(id)
+        store().setUnilateral(id, true)
+        const counted = store().setWarmupCount(id, 1, 'kg')
+        write.pass()
+        expect(await swapped).toBe(true)
+        await Promise.all([added, counted])
+        await until(() => expect(isLR(store().exercises[0].sets)).toEqual([true, true, true]))
+        await store().flushNotes()
+
+        expect(store().saveIssue).toBeNull()
+        expect(reps()).toEqual([0, 0, 0])
+        expect(view().warmups).toHaveLength(1)
+        await expectSameAfterReopening()
+      })
+
+      it('a second swap of the exercise is refused while a reset is unfinished', async () => {
+        const { id, write, swapped } = await startSwap('reset')
+        const second = store().swap(id, { source: 'db', exerciseId: 'db-press' }, 'keep')
+        write.pass()
+        expect(await second).toBe(false)
+        expect(await swapped).toBe(true)
+        expect(view().name).toBe('curl')
+        await expectSameAfterReopening()
+      })
     })
 
     describe('edits made while a warm-up count change is unfinished', () => {

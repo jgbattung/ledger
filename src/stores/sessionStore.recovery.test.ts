@@ -210,6 +210,42 @@ describe('sessionStore - failed writes (LG-074)', () => {
     })
   })
 
+  describe('workout timer', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(100_000)
+    })
+
+    async function expectSevenSecondPauseAfterRetry() {
+      vi.setSystemTime(150_000)
+      expect(await store().retrySave()).toBe(true)
+      expect(store().workout).toMatchObject({ pausedAt: null, pausedMs: 7_000 })
+      await coldReopen()
+      expect(store().workout).toMatchObject({ pausedAt: null, pausedMs: 7_000 })
+    }
+
+    it('a rejected pause and the resume held behind it are saved with the times they were tapped', async () => {
+      await startPush()
+      vi.spyOn(workouts, 'pause').mockRejectedValueOnce(quota())
+      store().pause()
+      await until(failedEdit('Workout timer'))
+      vi.setSystemTime(107_000)
+      store().resume()
+      await expectSevenSecondPauseAfterRetry()
+    })
+
+    it('a rejected resume is saved with the time it was tapped', async () => {
+      await startPush()
+      store().pause()
+      await store().flushNotes()
+      vi.spyOn(workouts, 'resume').mockRejectedValueOnce(quota())
+      vi.setSystemTime(107_000)
+      store().resume()
+      await until(failedEdit('Workout timer'))
+      await expectSevenSecondPauseAfterRetry()
+    })
+  })
+
   describe('notes', () => {
     const fakeDebounce = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const storedNote = async () => (await db.workouts.get(store().workout!.id))?.notes

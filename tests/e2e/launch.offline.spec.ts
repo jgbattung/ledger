@@ -27,11 +27,14 @@ async function visibleResults(page: Page, paused: boolean) {
   }
   await page.goto('/history');
   const history = page.locator('a[href^="/workouts/"]');
-  await expect(history).toHaveCount(3);
+  await expect(history).toHaveCount(4);
   for (const [index, id] of ['w2', 'w1', 'w0'].entries()) {
     await expect(history.nth(index)).toHaveAttribute('href', '/workouts/' + id);
     await expect(history.nth(index)).toContainText(index === 1 ? 'Pull' : 'Push');
   }
+  await expect(history.last()).toHaveAttribute('href', '/workouts/w9');
+  await expect(history.last()).toContainText('Foundation');
+  await expect(history.last()).toContainText('Winter');
   await history.first().click();
   const records = page.getByRole('region', { name: /New records/ });
   await expect(records).toContainText('Barbell Bench Press');

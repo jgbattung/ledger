@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { restore } from './backup-helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { goOffline, readStore, seedActiveProgram } from './workout-loop-helpers';
 
@@ -73,21 +74,6 @@ async function renameProgram(page: Page, name: string) {
     });
     db.close();
   }, name);
-}
-
-/** Picks the file through the row's file picker and confirms the preview. */
-async function restore(page: Page, contents: string) {
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: /^Restore from backup/ }).click();
-  await (await chooser).setFiles({
-    name: 'ledger-backup.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(contents),
-  });
-  await page
-    .getByRole('dialog', { name: 'Restore this backup?' })
-    .getByRole('button', { name: 'Replace my data' })
-    .click();
 }
 
 const programNames = async (page: Page) =>

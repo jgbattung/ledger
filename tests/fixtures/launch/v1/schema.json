@@ -1,0 +1,88 @@
+{
+  "version": 10,
+  "stores": {
+    "bodyMetrics": {
+      "keyPath": "id",
+      "indexes": {
+        "deletedAt": "deletedAt"
+      }
+    },
+    "customExercises": {
+      "keyPath": "id",
+      "indexes": {
+        "deletedAt": "deletedAt"
+      }
+    },
+    "exerciseMeta": {
+      "keyPath": "id",
+      "indexes": {
+        "[source+exerciseId]": [
+          "source",
+          "exerciseId"
+        ],
+        "deletedAt": "deletedAt"
+      }
+    },
+    "photos": {
+      "keyPath": "id",
+      "indexes": {
+        "deletedAt": "deletedAt"
+      }
+    },
+    "programDays": {
+      "keyPath": "id",
+      "indexes": {
+        "deletedAt": "deletedAt",
+        "programId": "programId"
+      }
+    },
+    "programExercises": {
+      "keyPath": "id",
+      "indexes": {
+        "deletedAt": "deletedAt",
+        "programDayId": "programDayId"
+      }
+    },
+    "programs": {
+      "keyPath": "id",
+      "indexes": {
+        "deletedAt": "deletedAt"
+      }
+    },
+    "sets": {
+      "keyPath": "id",
+      "indexes": {
+        "deletedAt": "deletedAt",
+        "workoutExerciseId": "workoutExerciseId"
+      }
+    },
+    "settings": {
+      "keyPath": "id",
+      "indexes": {}
+    },
+    "syncState": {
+      "keyPath": [
+        "table",
+        "recordId"
+      ],
+      "indexes": {
+        "table": "table"
+      }
+    },
+    "workoutExercises": {
+      "keyPath": "id",
+      "indexes": {
+        "deletedAt": "deletedAt",
+        "workoutId": "workoutId"
+      }
+    },
+    "workouts": {
+      "keyPath": "id",
+      "indexes": {
+        "deletedAt": "deletedAt",
+        "startedAt": "startedAt",
+        "status": "status"
+      }
+    }
+  }
+}

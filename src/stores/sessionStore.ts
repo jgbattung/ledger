@@ -493,39 +493,54 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
   /**
    * Re-reads the in-progress workout from Dexie, keeping focus where possible.
-   * For the workout already in memory, rows and notes on screen win: they may be
-   * ahead of the disk. A swapped exercise takes the disk's rows.
+   * For the workout already in memory, the list on screen says which exercises it
+   * holds and in what order, and their rows and notes win: they may be ahead of
+   * the disk. Only the exercises in `added` are new from disk, and the swapped
+   * one takes the disk's rows. Returns false, changing nothing, when the workout
+   * was finished, discarded or replaced while an add or swap was being read.
    */
-  async function refresh(swappedId?: string) {
+  async function refresh(changed?: { added?: string[]; swappedId?: string }) {
+    const started = generation
     const workout = await workouts.getInProgress()
     const session = workout && (await workouts.loadSession(workout.id))
+    const previous = session ? await loadPrevious(session.exercises, session.workout.id) : {}
+    if (changed && started !== generation) return false
     if (!workout || !session) {
       clearQueue()
       set({ ...initial, hydrated: true })
-      return
+      return true
     }
-    const previousByExercise = await loadPrevious(session.exercises, workout.id)
     const state = get()
     const sameWorkout = state.hydratedWorkoutId === workout.id
     if (!sameWorkout) clearQueue()
-    const exercises = !sameWorkout
-      ? session.exercises
-      : session.exercises.map((stored) => {
-          const kept = state.exercises.find((entry) => entry.exercise.id === stored.exercise.id)
-          if (!kept) return stored
-          const orderIndex = stored.exercise.orderIndex
-          if (stored.exercise.id === swappedId) {
-            return { ...stored, exercise: { ...stored.exercise, notes: kept.exercise.notes } }
-          }
-          return { ...kept, exercise: { ...kept.exercise, orderIndex } }
-        })
+    let exercises = session.exercises
+    if (sameWorkout) {
+      const merged = state.exercises.map((kept) => {
+        const stored = session.exercises.find((entry) => entry.exercise.id === kept.exercise.id)
+        if (!stored || kept.exercise.id !== changed?.swappedId) return kept
+        return { ...stored, exercise: { ...stored.exercise, notes: kept.exercise.notes } }
+      })
+      const position = (id: string) => merged.findIndex((entry) => entry.exercise.id === id)
+      session.exercises.forEach((stored, index) => {
+        const id = stored.exercise.id
+        if (!changed?.added?.includes(id) || position(id) >= 0) return
+        const before = session.exercises
+          .slice(0, index)
+          .findLast((entry) => position(entry.exercise.id) >= 0)
+        merged.splice(before ? position(before.exercise.id) + 1 : 0, 0, stored)
+      })
+      exercises = merged.map((entry, orderIndex) => ({
+        ...entry,
+        exercise: { ...entry.exercise, orderIndex },
+      }))
+    }
     set({
       ...(sameWorkout
         ? {}
         : { addSelection: [], addPosition: { kind: 'end' } as InsertPosition, saveIssue: null, error: null }),
       workout: sameWorkout && state.workout ? state.workout : session.workout,
       exercises,
-      previousByExercise,
+      previousByExercise: sameWorkout ? { ...state.previousByExercise, ...previous } : previous,
       focusedExerciseId: exercises.some((entry) => entry.exercise.id === state.focusedExerciseId)
         ? state.focusedExerciseId
         : (exercises[0]?.exercise.id ?? null),
@@ -534,6 +549,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       pad: null,
       openSwipeSetId: null,
     })
+    return true
   }
 
   /** Moves a debounced note into the list, so no timer write follows. */
@@ -1097,7 +1113,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
         () => workoutExercises.swap(workoutExerciseId, newRef, mode),
         { once: true },
       )
-      if (swapped) await refresh(workoutExerciseId)
+      if (swapped) await refresh({ swappedId: workoutExerciseId })
       return swapped
     },
 
@@ -1130,7 +1146,8 @@ export const useSessionStore = create<SessionState>((set, get) => {
         { once: true },
       )
       if (!added) return false
-      await refresh()
+      // The exercises are stored even when the workout has since left the screen.
+      if (!(await refresh({ added: ids }))) return true
       set({ addSelection: [], addPosition: { kind: 'end' } })
       get().focusExercise(ids[0])
       return true

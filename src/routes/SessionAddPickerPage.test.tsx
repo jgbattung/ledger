@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { programs } from '@/db/repos'
+import { programs, workoutExercises } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
 import { seedProgram } from '@/routes/editorTestUtils'
 import { SessionAddPickerPage } from '@/routes/SessionAddPickerPage'
@@ -103,6 +103,34 @@ describe('SessionAddPickerPage', () => {
     const ids = store().exercises.map((e) => e.exercise.exerciseRef.exerciseId)
     expect(ids).toEqual(['barbell-bench-press', 'pull-up', 'barbell-curl'])
     expect(store().addSelection).toEqual([])
+  })
+
+  it('a failed add keeps the picks and says so; adding again works', async () => {
+    const user = userEvent.setup()
+    const router = await openAddPicker()
+    await narrowTo(user, 'curl')
+    await user.click(await screen.findByRole('button', { name: BARBELL_CURL }))
+    const insert = vi
+      .spyOn(workoutExercises, 'insert')
+      .mockRejectedValueOnce(new Error('QuotaExceededError'))
+    await user.click(screen.getByRole('button', { name: 'Add 1 exercise' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Couldn.t add\. Your picks are still here\. Try again\./,
+    )
+    expect(router.state.location.pathname).toBe('/session/add')
+    expect(
+      within(screen.getByRole('list', { name: 'Selected exercises' })).getByText('Barbell Curl'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Add 1 exercise' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/session'))
+    insert.mockRestore()
+    expect(store().exercises.map((e) => e.exercise.exerciseRef.exerciseId)).toEqual([
+      'barbell-bench-press',
+      'pull-up',
+      'barbell-curl',
+    ])
   })
 
   it('Back adds nothing and clears the picks', async () => {

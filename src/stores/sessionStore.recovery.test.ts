@@ -1,0 +1,744 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import { db } from '@/db/ledger'
+import { resetDb } from '@/db/test-utils'
+import { sets } from '@/db/repos/sets'
+import { workouts } from '@/db/repos/workouts'
+import { workoutExercises } from '@/db/repos/workoutExercises'
+import type { Set as SetRecord } from '@/db/types'
+import { useSessionStore } from '@/stores/sessionStore'
+import { __resetRestTimerForTests, useRestTimerStore } from '@/stores/restTimerStore'
+import { seedProgram } from '@/workouts/test-fixtures'
+import type { PadKey } from '@/workouts/model'
+
+/** The recovery contract of the store (LG-074). */
+type Recovery = {
+  saveIssue: {
+    status: 'failed' | 'retrying'
+    edit: { label: string; workoutExerciseId: string | null }
+  } | null
+  retrySave: () => Promise<boolean>
+}
+const store = () => useSessionStore.getState() as ReturnType<typeof useSessionStore.getState> & Recovery
+
+const JOURNAL_KEY = 'ledger.pendingNotes'
+const journalled = () =>
+  (JSON.parse(localStorage.getItem(JOURNAL_KEY) ?? 'null') as { notes: Record<string, string> } | null)?.notes
+    .workout
+
+const quota = () => new Error('QuotaExceededError')
+
+/** Lets IndexedDB and promise work run. Independent of faked setTimeout and Date. */
+async function ticks(count = 50) {
+  for (let i = 0; i < count; i += 1) await new Promise<void>((resolve) => setImmediate(resolve))
+}
+
+/** vi.waitFor would advance a faked setTimeout, and with it the note debounce. */
+async function until(check: () => unknown) {
+  const deadline = performance.now() + 1500
+  for (;;) {
+    try {
+      await check()
+      return
+    } catch (error) {
+      if (performance.now() > deadline) throw error
+      await ticks(1)
+    }
+  }
+}
+
+type Gate = { pass: () => void; fail: () => void }
+const gates: Gate[] = []
+
+/** Parks the next call of a repo write until the test lets it commit or rejects it. */
+function hold<A extends unknown[], R>(
+  spy: MockInstance<(...args: A) => Promise<R>>,
+  real: (...args: A) => Promise<R>,
+): Gate {
+  let pass = () => {}
+  let fail = () => {}
+  const opened = new Promise<void>((resolve, reject) => {
+    pass = resolve
+    fail = () => reject(quota())
+  })
+  opened.catch(() => {})
+  spy.mockImplementationOnce(async (...args: A) => {
+    await opened
+    return real(...args)
+  })
+  const gate = { pass, fail }
+  gates.push(gate)
+  return gate
+}
+
+const realPatchMany = sets.patchMany
+const realAdd = sets.add
+const realAddWarmup = sets.addWarmup
+const realWorkoutNotes = workouts.setNotes
+
+const failedEdit = (label: string) => () =>
+  expect(store().saveIssue).toMatchObject({ status: 'failed', edit: { label } })
+
+async function startPush() {
+  const seeded = await seedProgram()
+  await store().start(seeded.programId, seeded.pushId)
+  return store().exercises
+}
+
+function type(setId: string, field: 'weight' | 'reps', keys: string, side?: 'L' | 'R') {
+  store().openPad(setId, field, side, 'kg')
+  for (const key of keys) store().padKey(key as PadKey)
+  store().closePad()
+}
+
+/** What a reopened workout shows: the live rows on disk. */
+const onDisk = async (exerciseIndex: number) =>
+  (await workouts.loadSession(store().workout!.id))!.exercises[exerciseIndex].sets
+
+const logged = (rows: SetRecord[]) =>
+  rows.map(({ id, weight, reps, partialReps, unilateral, completedAt }) => ({
+    id,
+    weight,
+    reps,
+    partialReps,
+    unilateral,
+    completedAt,
+  }))
+
+const expectDiskMatchesMemory = async (exerciseIndex: number) =>
+  expect(logged(await onDisk(exerciseIndex))).toEqual(logged(store().exercises[exerciseIndex].sets))
+
+const isLR = (rows: SetRecord[]) => rows.map((row) => row.unilateral != null)
+
+/** Forced close and reopen: only localStorage and IndexedDB survive. */
+async function coldReopen() {
+  const journal = localStorage.getItem(JOURNAL_KEY)
+  store().reset()
+  if (journal !== null) localStorage.setItem(JOURNAL_KEY, journal)
+  await store().hydrate()
+}
+
+describe('sessionStore - failed writes (LG-074)', () => {
+  beforeEach(async () => {
+    await resetDb()
+    store().reset()
+  })
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    // A failed test must not leave a parked write blocking the next one.
+    for (const gate of gates.splice(0)) gate.fail()
+    await ticks()
+    store().reset()
+    __resetRestTimerForTests()
+  })
+
+  describe('set edits', () => {
+    it('a rejected set write keeps every edit on screen, holds the ones behind it and lands them once on Retry', async () => {
+      const [bench] = await startPush()
+      const [first, second] = bench.sets
+      const patchMany = vi.spyOn(sets, 'patchMany')
+      const write = hold(patchMany, realPatchMany)
+      type(first.id, 'reps', '8')
+      store().toggleComplete(first.id, 'kg')
+      await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+      type(second.id, 'reps', '9')
+      write.fail()
+
+      await until(failedEdit('Set 1'))
+      expect(store().saveIssue?.edit.workoutExerciseId).toBe(bench.exercise.id)
+      expect(store().exercises[0].sets.map((row) => row.reps)).toEqual([8, 9, 0])
+      expect(store().exercises[0].sets[0].completedAt).toBeTypeOf('number')
+      await ticks()
+      expect((await onDisk(0)).map((row) => row.reps)).toEqual([0, 0, 0])
+
+      type(first.id, 'reps', '10')
+      patchMany.mockClear()
+      expect(await store().retrySave()).toBe(true)
+
+      expect(store().saveIssue).toBeNull()
+      expect(store().error).toBeNull()
+      expect(store().exercises[0].sets.map((row) => row.reps)).toEqual([10, 9, 0])
+      await expectDiskMatchesMemory(0)
+      const written = patchMany.mock.calls.flatMap(([entries]) => entries.map(([id, f]) => [id, f.reps]))
+      expect(written).toEqual([
+        [first.id, 8],
+        [second.id, 9],
+        [first.id, 10],
+      ])
+      store().flushPending()
+      await ticks()
+      expect(patchMany).toHaveBeenCalledTimes(2)
+    })
+
+    it('one Retry saves a held uncheck, new reps and a new check, with the time of the last check', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(1_000_000)
+      const [bench] = await startPush()
+      const { id } = bench.sets[0]
+      type(id, 'reps', '8')
+      store().toggleComplete(id, 'kg')
+      await store().flushNotes()
+
+      vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+      store().toggleComplete(id, 'kg')
+      await until(failedEdit('Set 1'))
+      type(id, 'reps', '6')
+      vi.setSystemTime(2_000_000)
+      store().toggleComplete(id, 'kg')
+      vi.setSystemTime(3_000_000)
+
+      expect(await store().retrySave()).toBe(true)
+      expect(await db.sets.get(id)).toMatchObject({ reps: 6, completedAt: 2_000_000 })
+      await expectDiskMatchesMemory(0)
+    })
+
+    it('retrying a check does not restart the rest timer', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(1_000_000)
+      const [bench] = await startPush()
+      vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+      type(bench.sets[0].id, 'reps', '8')
+      store().toggleComplete(bench.sets[0].id, 'kg')
+      await until(failedEdit('Set 1'))
+      const endsAt = useRestTimerStore.getState().endsAt
+      expect(endsAt).toBe(1_090_000)
+
+      vi.setSystemTime(1_030_000)
+      expect(await store().retrySave()).toBe(true)
+      expect(useRestTimerStore.getState().endsAt).toBe(endsAt)
+    })
+  })
+
+  describe('notes', () => {
+    const fakeDebounce = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const storedNote = async () => (await db.workouts.get(store().workout!.id))?.notes
+
+    async function queueNote(text: string) {
+      store().setWorkoutNote(text)
+      await store().flushNotes()
+    }
+
+    async function failNote(text: string) {
+      const setNotes = vi.spyOn(workouts, 'setNotes').mockRejectedValueOnce(quota())
+      await queueNote(text)
+      await until(failedEdit('Workout note'))
+      setNotes.mockClear()
+      return setNotes
+    }
+
+    it('a note rejected on Retry is kept and named, and a set edited after it waits for it', async () => {
+      const [bench] = await startPush()
+      const [first, second] = bench.sets
+      const patchMany = vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+      type(first.id, 'reps', '8')
+      await until(failedEdit('Set 1'))
+      await queueNote('felt heavy')
+      type(second.id, 'reps', '9')
+      type(second.id, 'reps', '7')
+
+      vi.spyOn(workouts, 'setNotes').mockRejectedValueOnce(quota())
+      expect(await store().retrySave()).toBe(false)
+      expect(store().saveIssue).toMatchObject({ status: 'failed', edit: { label: 'Workout note' } })
+      expect((await onDisk(0)).map((row) => row.reps)).toEqual([8, 0, 0])
+      expect(store().workout?.notes).toBe('felt heavy')
+      expect(journalled()).toBe('felt heavy')
+
+      patchMany.mockClear()
+      expect(await store().retrySave()).toBe(true)
+      expect(await storedNote()).toBe('felt heavy')
+      expect((await onDisk(0)).map((row) => row.reps)).toEqual([8, 7, 0])
+      expect(patchMany).toHaveBeenCalledTimes(1)
+      expect(journalled()).toBeUndefined()
+    })
+
+    describe('the same text typed again after another one', () => {
+      /** Disk ends on note B with the final A rejected. */
+      async function rejectTheFinalA() {
+        const [bench] = await startPush()
+        const [first, second, third] = bench.sets
+        vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+        type(first.id, 'reps', '8')
+        await until(failedEdit('Set 1'))
+        await queueNote('A')
+        type(second.id, 'reps', '9')
+        await queueNote('B')
+        type(third.id, 'reps', '7')
+        await queueNote('A')
+
+        vi.spyOn(workouts, 'setNotes')
+          .mockImplementationOnce(realWorkoutNotes)
+          .mockImplementationOnce(realWorkoutNotes)
+          .mockRejectedValueOnce(quota())
+        expect(await store().retrySave()).toBe(false)
+        expect(await storedNote()).toBe('B')
+        expect(journalled()).toBe('A')
+      }
+
+      it('a reload restores the last text typed', async () => {
+        await rejectTheFinalA()
+        await coldReopen()
+        expect(store().workout?.notes).toBe('A')
+        expect(await storedNote()).toBe('A')
+      })
+
+      it('the next Retry saves it and clears the journal', async () => {
+        await rejectTheFinalA()
+        expect(await store().retrySave()).toBe(true)
+        expect(await storedNote()).toBe('A')
+        expect(journalled()).toBeUndefined()
+      })
+    })
+
+    it('Retry right after correcting a failed note writes only the correction, once', async () => {
+      await startPush()
+      fakeDebounce()
+      const setNotes = await failNote('A')
+      store().setWorkoutNote('B')
+
+      expect(await store().retrySave()).toBe(true)
+      expect(await storedNote()).toBe('B')
+      expect(journalled()).toBeUndefined()
+      vi.advanceTimersByTime(1000)
+      await ticks()
+      expect(setNotes.mock.calls.map(([, text]) => text)).toEqual(['B'])
+    })
+
+    it('a correction that is rejected too stays on screen, journalled and retryable', async () => {
+      await startPush()
+      fakeDebounce()
+      const setNotes = await failNote('A')
+      store().setWorkoutNote('B')
+      setNotes.mockRejectedValueOnce(quota())
+
+      expect(await store().retrySave()).toBe(false)
+      expect(store().saveIssue).toMatchObject({ status: 'failed', edit: { label: 'Workout note' } })
+      expect(store().workout?.notes).toBe('B')
+      expect(journalled()).toBe('B')
+
+      expect(await store().retrySave()).toBe(true)
+      expect(await storedNote()).toBe('B')
+      expect(journalled()).toBeUndefined()
+    })
+
+    it('a note typed while Retry is writing is saved before Retry reports success', async () => {
+      await startPush()
+      fakeDebounce()
+      const setNotes = await failNote('A')
+      const write = hold(setNotes, realWorkoutNotes)
+      const retry = store().retrySave()
+      await until(() => expect(setNotes).toHaveBeenCalledTimes(1))
+      store().setWorkoutNote('A and more')
+      write.pass()
+
+      expect(await retry).toBe(true)
+      expect(await storedNote()).toBe('A and more')
+      expect(journalled()).toBeUndefined()
+      expect(store().saveIssue).toBeNull()
+    })
+
+    it('a flushed note leaves the journal, unless the same text was typed again since', async () => {
+      await startPush()
+      fakeDebounce()
+      store().setWorkoutNote('A')
+      store().flushPending()
+      await until(async () => expect(await storedNote()).toBe('A'))
+      await until(() => expect(journalled()).toBeUndefined())
+
+      const write = hold(vi.spyOn(workouts, 'setNotes'), realWorkoutNotes)
+      store().setWorkoutNote('C')
+      store().flushPending()
+      store().setWorkoutNote('CD')
+      store().setWorkoutNote('C')
+      write.pass()
+      await until(async () => expect(await storedNote()).toBe('C'))
+      await ticks()
+      expect(journalled()).toBe('C')
+    })
+  })
+
+  describe('background flush', () => {
+    it('a flush that fails keeps its edits for Retry', async () => {
+      const [bench] = await startPush()
+      vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+      type(bench.sets[0].id, 'reps', '8')
+      store().flushPending()
+
+      await until(failedEdit('Set 1'))
+      expect(store().exercises[0].sets[0].reps).toBe(8)
+      expect(await store().retrySave()).toBe(true)
+      expect((await onDisk(0))[0].reps).toBe(8)
+    })
+
+    it('an older write that fails after a flush saved a newer value is no failure and changes nothing', async () => {
+      const [bench] = await startPush()
+      const { id } = bench.sets[0]
+      const patchMany = vi.spyOn(sets, 'patchMany')
+      const older = hold(patchMany, realPatchMany)
+      type(id, 'reps', '8')
+      await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+      type(id, 'reps', '9')
+      store().flushPending()
+      await until(async () => expect((await db.sets.get(id))?.reps).toBe(9))
+      older.fail()
+      await ticks()
+
+      expect(store().error).toBeNull()
+      expect(store().saveIssue).toBeNull()
+      await store().flushNotes()
+      expect((await db.sets.get(id))?.reps).toBe(9)
+      expect(store().exercises[0].sets[0].reps).toBe(9)
+    })
+
+    it('Retry stays pending while a flush of the held edit runs, and keeps the edit when that flush rejects', async () => {
+      const [bench] = await startPush()
+      const patchMany = vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+      type(bench.sets[0].id, 'reps', '8')
+      await until(failedEdit('Set 1'))
+
+      const flush = hold(patchMany, realPatchMany)
+      store().flushPending()
+      let outcome: boolean | 'pending' = 'pending'
+      const retry = store()
+        .retrySave()
+        .then((saved) => (outcome = saved))
+      await ticks()
+      expect(outcome).toBe('pending')
+      expect(store().saveIssue?.status).toBe('retrying')
+
+      flush.fail()
+      expect(await retry).toBe(false)
+      expect(store().saveIssue).toMatchObject({ status: 'failed', edit: { label: 'Set 1' } })
+      expect((await onDisk(0))[0].reps).toBe(0)
+      expect(await store().retrySave()).toBe(true)
+      expect((await onDisk(0))[0].reps).toBe(8)
+    })
+
+    it('hiding the tab while a check is being written commits that check once, whatever happens to a later edit', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(1_000_000)
+      const [bench] = await startPush()
+      const [first, second, third] = bench.sets
+      const committed = async (id: string) => ({
+        row: await db.sets.get(id),
+        mark: await db.syncState.get(['sets', id]),
+      })
+      const patchMany = vi.spyOn(sets, 'patchMany')
+
+      // Nothing edited since: no second write. A later edit that is flushed leaves the check alone.
+      const firstCheck = hold(patchMany, realPatchMany)
+      const firstFlush = hold(patchMany, realPatchMany)
+      type(first.id, 'reps', '8')
+      store().toggleComplete(first.id, 'kg')
+      await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+      store().flushPending()
+      await ticks()
+      expect(patchMany).toHaveBeenCalledTimes(1)
+      type(second.id, 'reps', '9')
+      store().flushPending()
+      expect(patchMany).toHaveBeenCalledTimes(2)
+      firstCheck.pass()
+      await until(async () => expect((await db.sets.get(first.id))?.completedAt).toBe(1_000_000))
+      const afterFirst = await committed(first.id)
+      vi.setSystemTime(2_000_000)
+      firstFlush.pass()
+      await until(async () => expect((await db.sets.get(second.id))?.reps).toBe(9))
+      await store().flushNotes()
+      expect(await committed(first.id)).toEqual(afterFirst)
+
+      // A later edit whose flush rejects after the check was committed: only that edit is held.
+      patchMany.mockClear()
+      const secondCheck = hold(patchMany, realPatchMany)
+      const secondFlush = hold(patchMany, realPatchMany)
+      store().toggleComplete(second.id, 'kg')
+      await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+      type(third.id, 'reps', '7')
+      store().flushPending()
+      secondCheck.pass()
+      await until(async () => expect((await db.sets.get(second.id))?.completedAt).toBe(2_000_000))
+      const afterSecond = await committed(second.id)
+      vi.setSystemTime(3_000_000)
+      secondFlush.fail()
+      await until(failedEdit('Set 3'))
+      expect(await store().retrySave()).toBe(true)
+      expect((await db.sets.get(third.id))?.reps).toBe(7)
+      expect(await committed(second.id)).toEqual(afterSecond)
+    })
+  })
+
+  describe('rows', () => {
+    it('retrying a failed Add set adds exactly one', async () => {
+      const [bench] = await startPush()
+      vi.spyOn(sets, 'add').mockRejectedValueOnce(quota())
+      void store().addSet(bench.exercise.id)
+      await until(failedEdit('New set'))
+      expect(store().exercises[0].sets).toHaveLength(3)
+
+      expect(await store().retrySave()).toBe(true)
+      expect(store().exercises[0].sets).toHaveLength(4)
+      await expectDiskMatchesMemory(0)
+    })
+
+    it('retrying a partly failed warm-up count creates only the missing rows', async () => {
+      const [bench] = await startPush()
+      expect(bench.warmups).toHaveLength(2)
+      vi.spyOn(sets, 'addWarmup')
+        .mockImplementationOnce(realAddWarmup)
+        .mockRejectedValueOnce(quota())
+      void store().setWarmupCount(bench.exercise.id, 5, 'kg')
+      await until(failedEdit('Warm-ups'))
+
+      expect(await store().retrySave()).toBe(true)
+      const stored = (await workouts.loadSession(store().workout!.id))!.exercises[0].warmups
+      expect(stored).toHaveLength(5)
+      expect(logged(store().exercises[0].warmups)).toEqual(logged(stored))
+    })
+  })
+
+  describe('finish and discard', () => {
+    it('a note typed while Finish waits for a slow write, and then rejected, keeps the workout in progress', async () => {
+      const [bench] = await startPush()
+      const workoutId = store().workout!.id
+      const patchMany = vi.spyOn(sets, 'patchMany')
+      const write = hold(patchMany, realPatchMany)
+      type(bench.sets[0].id, 'reps', '8')
+      store().toggleComplete(bench.sets[0].id, 'kg')
+      await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+
+      const outcome = store()
+        .finish()
+        .then(
+          () => 'finished',
+          () => 'refused',
+        )
+      await ticks()
+      expect((await db.workouts.get(workoutId))?.status).toBe('in_progress')
+      vi.spyOn(workouts, 'setNotes').mockRejectedValueOnce(quota())
+      store().setWorkoutNote('late')
+      write.pass()
+
+      expect(await outcome).toBe('refused')
+      expect((await db.workouts.get(workoutId))?.status).toBe('in_progress')
+      expect(store().saveIssue).toMatchObject({ status: 'failed', edit: { label: 'Workout note' } })
+
+      expect(await store().retrySave()).toBe(true)
+      await store().finish()
+      const reopened = await workouts.loadSession(workoutId)
+      expect(reopened?.workout).toMatchObject({ status: 'finished', notes: 'late' })
+      expect(reopened?.exercises[0].sets.map((row) => row.reps)).toEqual([8])
+    })
+
+    it('discard works with a failed edit outstanding and nothing from it is written later', async () => {
+      const [bench] = await startPush()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const workoutId = store().workout!.id
+      const [first, second] = bench.sets
+      const patchMany = vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+      type(first.id, 'reps', '8')
+      await until(failedEdit('Set 1'))
+      type(second.id, 'reps', '9')
+      store().setWorkoutNote('never mind')
+      patchMany.mockClear()
+
+      await store().discard()
+      expect(store().workout).toBeNull()
+      expect(store().saveIssue).toBeNull()
+      expect(journalled()).toBeUndefined()
+      vi.advanceTimersByTime(1000)
+      store().flushPending()
+      await ticks()
+      const stored = await db.workouts.get(workoutId)
+      expect(stored?.status).toBe('discarded')
+      expect(stored?.notes).toBeUndefined()
+      expect((await db.sets.get(first.id))?.reps).toBe(0)
+      expect((await db.sets.get(second.id))?.reps).toBe(0)
+      expect(patchMany).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('an L/R change is all or nothing', () => {
+    const ALL_OFF = [false, false, false]
+    const ALL_ON = [true, true, true]
+
+    it('with an older edit queued ahead of it and two rejected attempts, then converts every row at once', async () => {
+      const [bench] = await startPush()
+      let refuse = true
+      const patchMany = vi.spyOn(sets, 'patchMany').mockImplementation(async (entries) => {
+        if (refuse && entries.some(([, fields]) => fields.unilateral)) throw quota()
+        await realPatchMany(entries)
+      })
+      type(bench.sets[1].id, 'reps', '8')
+      await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+      store().setUnilateral(bench.exercise.id, true)
+      store().flushPending()
+      await until(() => expect(store().saveIssue?.status).toBe('failed'))
+      expect(isLR(await onDisk(0))).toEqual(ALL_OFF)
+
+      expect(await store().retrySave()).toBe(false)
+      expect(isLR(await onDisk(0))).toEqual(ALL_OFF)
+      expect(isLR(store().exercises[0].sets)).toEqual(ALL_ON)
+
+      refuse = false
+      expect(await store().retrySave()).toBe(true)
+      expect(isLR(await onDisk(0))).toEqual(ALL_ON)
+      expect((await onDisk(0))[1].unilateral).toMatchObject({ leftReps: 8, rightReps: 8 })
+      await expectDiskMatchesMemory(0)
+    })
+
+    it('when a flush with a later edit overlaps the L/R write and that write fails', async () => {
+      const [bench] = await startPush()
+      const patchMany = vi.spyOn(sets, 'patchMany')
+      const toggle = hold(patchMany, realPatchMany)
+      const flush = hold(patchMany, realPatchMany)
+      store().setUnilateral(bench.exercise.id, true)
+      await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+      type(bench.sets[0].id, 'reps', '9', 'L')
+      store().flushPending()
+      toggle.fail()
+      await ticks()
+      expect(isLR(await onDisk(0))).toEqual(ALL_OFF)
+
+      flush.pass()
+      await until(async () => expect((await onDisk(0))[0].unilateral).toMatchObject({ leftReps: 9 }))
+      expect(isLR(await onDisk(0))).toEqual(ALL_ON)
+      await store().flushNotes()
+      expect(store().saveIssue).toBeNull()
+      await expectDiskMatchesMemory(0)
+    })
+
+    it.each([
+      ['', false],
+      [' with the tab hidden before, during and after the tap', true],
+    ])('after a failed Add set, L/R saves the new set first%s', async (_, hide) => {
+      const [bench] = await startPush()
+      const hideTab = () => {
+        if (hide) store().flushPending()
+      }
+      const add = vi.spyOn(sets, 'add').mockRejectedValueOnce(quota()).mockRejectedValueOnce(quota())
+      void store().addSet(bench.exercise.id)
+      await until(failedEdit('New set'))
+
+      // The add fails again: the tap is dropped and every row keeps its mode.
+      hideTab()
+      store().setUnilateral(bench.exercise.id, true)
+      hideTab()
+      await until(() => expect(add).toHaveBeenCalledTimes(2))
+      await until(failedEdit('New set'))
+      await ticks()
+      hideTab()
+      await ticks()
+      expect(isLR(store().exercises[0].sets)).toEqual(ALL_OFF)
+      expect(isLR(await onDisk(0))).toEqual(ALL_OFF)
+
+      hideTab()
+      store().setUnilateral(bench.exercise.id, true)
+      hideTab()
+      await until(() => expect(isLR(store().exercises[0].sets)).toEqual([...ALL_ON, true]))
+      hideTab()
+      await store().flushNotes()
+      expect(store().saveIssue).toBeNull()
+      await expectDiskMatchesMemory(0)
+      await coldReopen()
+      expect(isLR(store().exercises[0].sets)).toEqual([...ALL_ON, true])
+    })
+
+    it('L/R tapped while an Add set is still being written also converts the new set', async () => {
+      const [bench] = await startPush()
+      const add = vi.spyOn(sets, 'add')
+      const write = hold(add, realAdd)
+      void store().addSet(bench.exercise.id)
+      await until(() => expect(add).toHaveBeenCalledTimes(1))
+      store().setUnilateral(bench.exercise.id, true)
+      write.pass()
+
+      await until(() => expect(isLR(store().exercises[0].sets)).toEqual([...ALL_ON, true]))
+      await store().flushNotes()
+      await expectDiskMatchesMemory(0)
+    })
+
+    describe('with the first of two sets removed just before', () => {
+      /** Removes set 1 of the second exercise, turns on L/R and hides the tab. */
+      async function removeThenConvert(removal: 'running' | 'rejected', flush: 'saved' | 'rejected') {
+        const [, fly] = await startPush()
+        const patchMany = vi.spyOn(sets, 'patchMany')
+        if (removal === 'running') hold(patchMany, realPatchMany)
+        else patchMany.mockRejectedValueOnce(quota())
+        store().removeSet(fly.sets[0].id)
+        await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+        if (removal === 'rejected') await until(failedEdit('Set removal'))
+
+        if (flush === 'rejected') patchMany.mockRejectedValueOnce(quota())
+        store().setUnilateral(fly.exercise.id, true)
+        store().flushPending()
+        expect(patchMany).toHaveBeenCalledTimes(2)
+        await ticks()
+        return fly.sets.map((row) => row.id)
+      }
+
+      it.each(['running', 'rejected'] as const)(
+        'a %s removal reaches disk together with the flushed change',
+        async (removal) => {
+          const [, second] = await removeThenConvert(removal, 'saved')
+          await coldReopen()
+          const rows = store().exercises[1].sets
+          expect(rows.map((row) => row.id)).toEqual([second])
+          expect(isLR(rows)).toEqual([true])
+        },
+      )
+
+      it.each(['running', 'rejected'] as const)(
+        'a %s removal and a rejected flush leave every live set in normal mode',
+        async (removal) => {
+          const both = await removeThenConvert(removal, 'rejected')
+          await coldReopen()
+          const rows = store().exercises[1].sets
+          expect(rows.map((row) => row.id)).toEqual(both)
+          expect(isLR(rows)).toEqual([false, false])
+        },
+      )
+
+      it('Retry leaves only the second set, in L/R mode', async () => {
+        const [, second] = await removeThenConvert('rejected', 'rejected')
+        await until(failedEdit('Set removal'))
+        expect(await store().retrySave()).toBe(true)
+        const rows = await onDisk(1)
+        expect(rows.map((row) => row.id)).toEqual([second])
+        expect(isLR(rows)).toEqual([true])
+        await expectDiskMatchesMemory(1)
+      })
+    })
+
+    it('a set removed after a failed L/R change and a note is converted with the others, then removed', async () => {
+      const [, fly] = await startPush()
+      const [first, second] = fly.sets.map((row) => row.id)
+      vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+      store().setUnilateral(fly.exercise.id, true)
+      await until(failedEdit('L/R change'))
+      store().setWorkoutNote('note')
+      await store().flushNotes()
+      store().removeSet(first)
+
+      vi.spyOn(workouts, 'setNotes').mockRejectedValueOnce(quota())
+      expect(await store().retrySave()).toBe(false)
+      const reopened = await onDisk(1)
+      expect(reopened.map((row) => row.id)).toEqual([first, second])
+      expect(isLR(reopened)).toEqual([true, true])
+
+      expect(await store().retrySave()).toBe(true)
+      expect((await db.workouts.get(store().workout!.id))?.notes).toBe('note')
+      expect((await onDisk(1)).map((row) => row.id)).toEqual([second])
+      await expectDiskMatchesMemory(1)
+    })
+  })
+
+  it('a rejected add of exercises leaves nothing outstanding, so Finish still works', async () => {
+    await startPush()
+    const workoutId = store().workout!.id
+    vi.spyOn(workoutExercises, 'insert').mockRejectedValueOnce(quota())
+    const added = await store().addExercises([{ source: 'db', exerciseId: 'curl' }], { kind: 'end' })
+    expect(added).toBe(false)
+    expect(store().saveIssue).toBeNull()
+    await store().finish()
+    expect((await db.workouts.get(workoutId))?.status).toBe('finished')
+  })
+})

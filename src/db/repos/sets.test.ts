@@ -274,6 +274,45 @@ describe('sets repo - L/R sets (LG-012)', () => {
     expect(await db.syncState.count()).toBe(0)
   })
 
+  it('patchMany rejects a check on a set with no reps and writes nothing from that batch', async () => {
+    const a = await seedSet({ weight: 20, reps: 10 }, 0)
+    const b = await seedSet({ weight: 20 }, 1)
+    const check = (reps: number) =>
+      sets.patchMany([
+        [a.id, { reps: 11, deletedAt: 500 }],
+        [b.id, { reps, completedAt: 400 }],
+      ])
+    await expect(check(0)).rejects.toThrow('at least 1 rep')
+    expect(await db.sets.get(a.id)).toEqual(a)
+    expect(await db.sets.get(b.id)).toEqual(b)
+
+    // The same batch with reps is saved whole, the removal included.
+    await check(5)
+    expect(await db.sets.get(a.id)).toMatchObject({ deletedAt: 500 })
+    expect(await db.sets.get(b.id)).toMatchObject({ reps: 5, completedAt: 400 })
+  })
+
+  it('patchMany leaves a row alone when nothing in it changes or it is already deleted', async () => {
+    const same = await seedSet({ weight: 22, reps: 10, unilateral: LR }, 0)
+    const deleted = await seedSet({ weight: 22, reps: 10 }, 1)
+    const changed = await seedSet({ weight: 22, reps: 10 }, 2)
+    await db.sets.toCollection().modify({ updatedAt: 1 })
+    await db.sets.update(deleted.id, { deletedAt: 1 })
+    await db.syncState.clear()
+
+    await sets.patchMany([
+      [same.id, { weight: 22, reps: 10, partialReps: undefined, unilateral: { ...LR } }],
+      [deleted.id, { reps: 3 }],
+      [changed.id, { weight: 22, reps: 9 }],
+    ])
+    expect(await db.sets.get(same.id)).toEqual({ ...same, updatedAt: 1 })
+    expect(await db.sets.get(deleted.id)).toEqual({ ...deleted, updatedAt: 1, deletedAt: 1 })
+    const written = await db.sets.get(changed.id)
+    expect(written?.reps).toBe(9)
+    expect(written?.updatedAt).toBeGreaterThan(1)
+    expect((await db.syncState.toArray()).map((mark) => mark.recordId)).toEqual([changed.id])
+  })
+
   it('setAllUnilateral round-trips through the repo (setup helper)', async () => {
     await seedSet({ weight: 20, reps: 10, partialReps: 2 }, 0)
     await setAllUnilateral('we-1', true)

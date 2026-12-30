@@ -76,6 +76,9 @@ const realAddWarmup = sets.addWarmup
 const realWorkoutNotes = workouts.setNotes
 const realDiscard = workouts.discard
 const realPause = workouts.pause
+const realLoadSession = workouts.loadSession
+const realInsert = workoutExercises.insert
+const realSwap = workoutExercises.swap
 
 const failedEdit = (label: string) => () =>
   expect(store().saveIssue).toMatchObject({ status: 'failed', edit: { label } })
@@ -639,6 +642,107 @@ describe('sessionStore - failed writes (LG-074)', () => {
         run.timer.pass()
         await expectFlyNamedUntilSaved(run)
       })
+    })
+
+    describe('an exercise removed while an add or swap is unfinished stays gone', () => {
+      const CURL: ExerciseRef = { source: 'db', exerciseId: 'curl' }
+      const shown = () =>
+        store().exercises.map(({ exercise }) => [exercise.exerciseRef.exerciseId, exercise.orderIndex])
+
+      /** The next read of the workout sees the disk as it is now, but returns only when released. */
+      function holdSnapshot() {
+        let release = () => {}
+        const opened = new Promise<void>((resolve) => (release = resolve))
+        const load = vi.spyOn(workouts, 'loadSession').mockImplementationOnce(async (id) => {
+          const snapshot = await realLoadSession(id)
+          await opened
+          return snapshot
+        })
+        gates.push({ pass: release, fail: release })
+        return { release, taken: () => until(() => expect(load).toHaveBeenCalledTimes(1)) }
+      }
+
+      async function expectShownUntilReopened(expected: [string, number][]) {
+        await until(() =>
+          expect(store().saveIssue).toMatchObject({
+            status: 'failed',
+            edit: { label: 'Exercise removal', exerciseRef: { source: 'db', exerciseId: 'bench' } },
+          }),
+        )
+        expect(shown()).toEqual(expected)
+        expect(await store().retrySave()).toBe(true)
+        expect(store().saveIssue).toBeNull()
+        expect(shown()).toEqual(expected)
+        await coldReopen()
+        expect(shown()).toEqual(expected)
+      }
+
+      it.each([
+        ['at the end', () => ({ kind: 'end' }) as const, [['fly', 0], ['curl', 1]]],
+        [
+          'right after the removed one',
+          (id: string) => ({ kind: 'after', workoutExerciseId: id }) as const,
+          [['curl', 0], ['fly', 1]],
+        ],
+      ] as const)('when the removal is rejected after an add %s', async (_, position, expected) => {
+        const [bench] = await startPush()
+        const insert = vi.spyOn(workoutExercises, 'insert')
+        const write = hold(insert, realInsert)
+        vi.spyOn(workoutExercises, 'remove').mockRejectedValueOnce(quota())
+        const added = store().addExercises([CURL], position(bench.exercise.id))
+        await until(() => expect(insert).toHaveBeenCalledTimes(1))
+        void store().removeExercise(bench.exercise.id)
+        write.pass()
+        expect(await added).toBe(true)
+        await expectShownUntilReopened(expected.map(([id, index]) => [id, index]))
+      })
+
+      it('when the removal is rejected after another exercise was swapped', async () => {
+        const [bench, fly] = await startPush()
+        const swap = vi.spyOn(workoutExercises, 'swap')
+        const write = hold(swap, realSwap)
+        vi.spyOn(workoutExercises, 'remove').mockRejectedValueOnce(quota())
+        const swapped = store().swap(fly.exercise.id, CURL, 'keep')
+        await until(() => expect(swap).toHaveBeenCalledTimes(1))
+        void store().removeExercise(bench.exercise.id)
+        write.pass()
+        expect(await swapped).toBe(true)
+        await expectShownUntilReopened([['curl', 0]])
+      })
+
+      it('when the removal is saved after the add has read the workout', async () => {
+        const [bench] = await startPush()
+        const snapshot = holdSnapshot()
+        const added = store().addExercises([CURL], { kind: 'end' })
+        await snapshot.taken()
+        await ticks()
+        await store().removeExercise(bench.exercise.id)
+        expect((await db.workoutExercises.get(bench.exercise.id))?.deletedAt).toBeTypeOf('number')
+        snapshot.release()
+        expect(await added).toBe(true)
+
+        expect(store().saveIssue).toBeNull()
+        expect(shown()).toEqual([['fly', 0], ['curl', 1]])
+        await coldReopen()
+        expect(shown()).toEqual([['fly', 0], ['curl', 1]])
+      })
+
+      it.each(['discard', 'finish'] as const)(
+        'and so does the whole workout after a %s while the add is still reading it',
+        async (end) => {
+          await startPush()
+          const snapshot = holdSnapshot()
+          const added = store().addExercises([CURL], { kind: 'end' })
+          await snapshot.taken()
+          await ticks()
+          await store()[end]()
+          snapshot.release()
+          await added
+
+          expect(store().workout).toBeNull()
+          expect(store().exercises).toEqual([])
+        },
+      )
     })
 
     describe('edits made while a warm-up count change is unfinished', () => {

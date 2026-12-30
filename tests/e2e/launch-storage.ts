@@ -44,6 +44,10 @@ export async function snapshot(page: Page, readerVersion?: number) {
   return page.evaluate(async version => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('ledger', version);
+      request.onupgradeneeded = () => {
+        request.transaction!.abort();
+        reject(new Error('Verification must not create or upgrade the database'));
+      };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

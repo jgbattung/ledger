@@ -62,7 +62,7 @@ for (const race of [false, true]) {
   test('a compatible reader recovers the committed upgrade ' + (race ? 'after stale discovery' : 'after startup rejection'), async ({ page }) => {
     await provision(page, schema, paused);
     expect(await upgrade(page, false)).toEqual({ blocked: true, wrote: true, committed: true });
-    const before = await snapshot(page, future);
+    const before = await snapshot(page);
     expect(before.version).toBe(future);
     expect(before.stores.settings[0].futureField).toBe('retained');
     if (race) {
@@ -76,6 +76,7 @@ for (const race of [false, true]) {
     await rejected;
     await expect(page.locator('#root')).toBeEmpty();
     await storagePage(page);
+    expect((await snapshot(page)).version).toBe(future);
     expect(await snapshot(page, future)).toEqual(before);
   });
 }

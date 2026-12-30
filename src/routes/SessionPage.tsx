@@ -6,6 +6,7 @@ import { ExerciseStrip } from '@/components/session/ExerciseStrip'
 import { FinishBar } from '@/components/session/FinishBar'
 import { SessionNumberPad } from '@/components/session/SessionNumberPad'
 import { RestTimerSheet } from '@/components/session/RestTimerSheet'
+import { SaveRecoveryCard } from '@/components/session/SaveRecoveryCard'
 import { SessionExerciseSheet } from '@/components/session/SessionExerciseSheet'
 import { WorkoutMenuSheet } from '@/components/session/WorkoutMenuSheet'
 import { WorkoutNoteSheet } from '@/components/session/WorkoutNoteSheet'
@@ -13,6 +14,7 @@ import { WorkoutTopBar } from '@/components/session/WorkoutTopBar'
 import { ConfirmSheet } from '@/components/ui/confirm-sheet'
 import { getLastTab } from '@/lib/lastTab'
 import { programCompletePath, workoutPath } from '@/lib/paths'
+import { cn } from '@/lib/utils'
 import { useGoBack } from '@/lib/useGoBack'
 import { useSettings } from '@/settings/SettingsProvider'
 import { useRestTimerStore } from '@/stores/restTimerStore'
@@ -31,6 +33,7 @@ export function SessionPage() {
   const focusedId = useSessionStore((state) => state.focusedExerciseId)
   const pad = useSessionStore((state) => state.pad)
   const openSwipeSetId = useSessionStore((state) => state.openSwipeSetId)
+  const unsaved = useSessionStore((state) => state.saveIssue != null)
   const goBack = useGoBack()
   const navigate = useNavigate()
   // Which way the content slides: the strip order decides (later = from the right).
@@ -60,6 +63,9 @@ export function SessionPage() {
   // Snapshot of the exercise the More sheet was opened for (it outlives the exercise on removal).
   const [moreEntry, setMoreEntry] = useState<SessionExercise | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
+
+  // A write that fails under an open confirm closes it: Finish waits for Retry.
+  if (unsaved && confirmFinish) setConfirmFinish(false)
 
   // The rest timer store never reads Settings: hand it the default here.
   const defaultRestSeconds = useSettings().settings?.defaultRestSeconds
@@ -128,6 +134,7 @@ export function SessionPage() {
   }
   const requestFinish = () => {
     setMenuOpen(false)
+    if (useSessionStore.getState().saveIssue) return
     if (unchecked > 0) setConfirmFinish(true)
     else void finish()
   }
@@ -184,8 +191,11 @@ export function SessionPage() {
           </div>
         ) : null}
       </div>
+      <SaveRecoveryCard
+        className={cn('px-4 pt-2.5 pb-3', !pad && 'pb-[calc(env(safe-area-inset-bottom)+0.75rem)]')}
+      />
       <SessionNumberPad />
-      {allDone && !pad ? <FinishBar onFinish={requestFinish} /> : null}
+      {allDone && !pad && !unsaved ? <FinishBar onFinish={requestFinish} /> : null}
 
       <RestTimerSheet open={restOpen} onOpenChange={setRestOpen} />
       {moreEntry ? (

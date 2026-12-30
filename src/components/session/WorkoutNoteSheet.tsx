@@ -1,3 +1,4 @@
+import { SaveRecoveryCard } from '@/components/session/SaveRecoveryCard'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { FIELD_CLASS } from '@/components/ui/text-field-sheet'
 import { useSessionStore } from '@/stores/sessionStore'
@@ -29,6 +30,7 @@ export function WorkoutNoteSheet({
             onChange={(event) => useSessionStore.getState().setWorkoutNote(event.target.value)}
             className={`${FIELD_CLASS} resize-none py-2.5`}
           />
+          <SaveRecoveryCard />
           <button
             type="button"
             onClick={() => onOpenChange(false)}

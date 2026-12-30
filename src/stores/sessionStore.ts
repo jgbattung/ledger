@@ -123,7 +123,8 @@ type SessionState = {
 
 const NOTE_DEBOUNCE_MS = 400
 
-type SetChange = { workoutExerciseId: string; fields: SetFields }
+/** `edit` is the first edit of the entry that changed the set. */
+type SetChange = { workoutExerciseId: string; edit: SaveEdit; fields: SetFields }
 
 /** The warm-ups of one count increase that are not stored yet, in order. */
 type PendingWarmups = { workoutExerciseId: string; rows: WarmupFields[] }
@@ -448,9 +449,11 @@ export const useSessionStore = create<SessionState>((set, get) => {
       list.push(entry)
     }
     for (const [id, fields] of changes) {
+      const queued = entry.changes.get(id)
       entry.changes.set(id, {
         workoutExerciseId,
-        fields: { ...entry.changes.get(id)?.fields, ...fields },
+        edit: queued?.edit ?? edit,
+        fields: { ...queued?.fields, ...fields },
       })
     }
     kick()
@@ -1143,12 +1146,20 @@ export const useSessionStore = create<SessionState>((set, get) => {
       const doomed = exercises[index]
       const setIds = new Set([...doomed.sets, ...doomed.warmups].map((row) => row.id))
       // Every unsaved edit of its sets is dropped together, so an L/R change stays whole.
-      for (const entry of list) {
-        if (entry.kind !== 'set' || entry.running > 0) continue
+      // An entry is then named by an edit still in it, and leaves the list when none is.
+      list = list.filter((entry) => {
+        if (entry.kind !== 'set' || entry.running > 0) return true
+        let dropped = false
         for (const [id, change] of entry.changes) {
-          if (change.workoutExerciseId === workoutExerciseId) entry.changes.delete(id)
+          if (change.workoutExerciseId !== workoutExerciseId) continue
+          entry.changes.delete(id)
+          dropped = true
         }
-      }
+        if (!dropped) return true
+        const [left] = entry.changes.values()
+        if (left) entry.edit = left.edit
+        return left !== undefined
+      })
       clearTimeout(noteTimers.get(workoutExerciseId))
       noteTimers.delete(workoutExerciseId)
       if (pendingNotes.delete(workoutExerciseId)) unjournalNote(workoutExerciseId)

@@ -74,6 +74,7 @@ const realPatchMany = sets.patchMany
 const realAdd = sets.add
 const realAddWarmup = sets.addWarmup
 const realWorkoutNotes = workouts.setNotes
+const realDiscard = workouts.discard
 
 const failedEdit = (label: string) => () =>
   expect(store().saveIssue).toMatchObject({ status: 'failed', edit: { label } })
@@ -529,6 +530,93 @@ describe('sessionStore - failed writes (LG-074)', () => {
       expect(stored).toHaveLength(5)
       expect(logged(store().exercises[0].warmups)).toEqual(logged(stored))
     })
+
+    describe('edits made while a warm-up count change is unfinished', () => {
+      const memory = () => store().exercises[0].warmups
+      const storedWarmups = async () =>
+        (await workouts.loadSession(store().workout!.id))!.exercises[0].warmups
+
+      it('the ones made after it failed part way survive Retry', async () => {
+        const [bench] = await startPush()
+        vi.spyOn(sets, 'addWarmup')
+          .mockImplementationOnce(realAddWarmup)
+          .mockRejectedValueOnce(quota())
+        void store().setWarmupCount(bench.exercise.id, 5, 'kg')
+        await until(failedEdit('Warm-ups'))
+        expect(await storedWarmups()).toHaveLength(3)
+        type(bench.warmups[0].id, 'reps', '7')
+
+        expect(await store().retrySave()).toBe(true)
+        expect(memory().map((row) => row.reps)).toEqual([7, 8, 6, 4, 3])
+        await coldReopen()
+        expect(memory().map((row) => row.reps)).toEqual([7, 8, 6, 4, 3])
+      })
+
+      it('the ones made while it waits behind a failed set survive Retry', async () => {
+        const [bench] = await startPush()
+        const patchMany = vi.spyOn(sets, 'patchMany')
+        const write = hold(patchMany, realPatchMany)
+        type(bench.sets[1].id, 'reps', '8')
+        await until(() => expect(patchMany).toHaveBeenCalledTimes(1))
+        void store().setWarmupCount(bench.exercise.id, 5, 'kg')
+        write.fail()
+        await until(failedEdit('Set 2'))
+        expect(await storedWarmups()).toHaveLength(2)
+        type(bench.warmups[0].id, 'reps', '7')
+
+        expect(await store().retrySave()).toBe(true)
+        expect(memory().map((row) => row.reps)).toEqual([7, 8, 6, 4, 3])
+        await coldReopen()
+        expect(memory().map((row) => row.reps)).toEqual([7, 8, 6, 4, 3])
+      })
+
+      it('a new set 1 weight ramps the rows still missing too', async () => {
+        const [bench] = await startPush()
+        vi.spyOn(sets, 'addWarmup')
+          .mockImplementationOnce(realAddWarmup)
+          .mockRejectedValueOnce(quota())
+        void store().setWarmupCount(bench.exercise.id, 5, 'kg')
+        await until(failedEdit('Warm-ups'))
+        type(bench.sets[0].id, 'weight', '80')
+
+        expect(await store().retrySave()).toBe(true)
+        expect(memory().map((row) => row.weight)).toEqual([32.5, 40, 50, 60, 67.5])
+        await coldReopen()
+        expect(memory().map((row) => row.weight)).toEqual([32.5, 40, 50, 60, 67.5])
+      })
+
+      it('a new set 1 weight entered while a row is being stored ramps that row too', async () => {
+        const [bench] = await startPush()
+        const addWarmup = vi.spyOn(sets, 'addWarmup')
+        const write = hold(addWarmup, realAddWarmup)
+        const counted = store().setWarmupCount(bench.exercise.id, 5, 'kg')
+        await until(() => expect(addWarmup).toHaveBeenCalledTimes(1))
+        type(bench.sets[0].id, 'weight', '80')
+        write.pass()
+        await counted
+        await store().flushNotes()
+
+        expect(memory().map((row) => row.weight)).toEqual([32.5, 40, 50, 60, 67.5])
+        await coldReopen()
+        expect(memory().map((row) => row.weight)).toEqual([32.5, 40, 50, 60, 67.5])
+      })
+
+      it('a second count change ends on its own count once the first is stored', async () => {
+        const [bench] = await startPush()
+        const addWarmup = vi.spyOn(sets, 'addWarmup')
+        const write = hold(addWarmup, realAddWarmup)
+        void store().setWarmupCount(bench.exercise.id, 5, 'kg')
+        await until(() => expect(addWarmup).toHaveBeenCalledTimes(1))
+        const second = store().setWarmupCount(bench.exercise.id, 1, 'kg')
+        write.pass()
+        await second
+        await store().flushNotes()
+
+        expect(memory().map((row) => row.reps)).toEqual([5])
+        await coldReopen()
+        expect(memory().map((row) => row.reps)).toEqual([5])
+      })
+    })
   })
 
   describe('finish and discard', () => {
@@ -589,6 +677,60 @@ describe('sessionStore - failed writes (LG-074)', () => {
       expect((await db.sets.get(first.id))?.reps).toBe(0)
       expect((await db.sets.get(second.id))?.reps).toBe(0)
       expect(patchMany).not.toHaveBeenCalled()
+    })
+
+    describe('hiding the tab during a discard', () => {
+      /** A failed set and a note in the debounce, with the discard write parked and the tab hidden. */
+      async function hideDuringDiscard() {
+        const [bench] = await startPush()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const workoutId = store().workout!.id
+        const setId = bench.sets[0].id
+        vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(quota())
+        type(setId, 'reps', '8')
+        await until(failedEdit('Set 1'))
+        store().setWorkoutNote('abandoned')
+        const discardWrite = vi.spyOn(workouts, 'discard')
+        const gate = hold(discardWrite, realDiscard)
+        const outcome = store()
+          .discard()
+          .then(
+            () => 'discarded',
+            () => 'refused',
+          )
+        await until(() => expect(discardWrite).toHaveBeenCalledTimes(1))
+        window.dispatchEvent(new Event('pagehide'))
+        await ticks()
+        return { workoutId, setId, gate, outcome }
+      }
+
+      it('writes none of the abandoned edits', async () => {
+        const { workoutId, setId, gate, outcome } = await hideDuringDiscard()
+        gate.pass()
+        expect(await outcome).toBe('discarded')
+        await ticks()
+        const stored = await db.workouts.get(workoutId)
+        expect(stored?.status).toBe('discarded')
+        expect(stored?.notes).toBeUndefined()
+        expect((await db.sets.get(setId))?.reps).toBe(0)
+      })
+
+      it('keeps the alert, the edit and the note for Retry when the discard fails', async () => {
+        const { workoutId, setId, gate, outcome } = await hideDuringDiscard()
+        gate.fail()
+        expect(await outcome).toBe('refused')
+        failedEdit('Set 1')()
+        expect(store().exercises[0].sets[0].reps).toBe(8)
+        expect(store().workout?.notes).toBe('abandoned')
+        expect(journalled()).toBe('abandoned')
+
+        expect(await store().retrySave()).toBe(true)
+        expect((await db.sets.get(setId))?.reps).toBe(8)
+        expect(await db.workouts.get(workoutId)).toMatchObject({
+          status: 'in_progress',
+          notes: 'abandoned',
+        })
+      })
     })
   })
 

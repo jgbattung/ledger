@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { db } from '@/db/ledger'
-import { programs, sets, settings, workouts } from '@/db/repos'
+import { programs, sets, settings, workoutExercises, workouts } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
 import { setLastTab } from '@/lib/lastTab'
 import { SettingsProvider } from '@/settings/SettingsProvider'
@@ -431,6 +431,36 @@ describe('SessionPage', () => {
       await user.click(screen.getByRole('button', { name: 'Retry save' }))
       await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
       expect((await db.sets.get(bench.sets[2].id))?.completedAt).toBeTypeOf('number')
+    })
+
+    it('a failed exercise removal names the removed exercise until Retry removes it', async () => {
+      await startPush()
+      const user = userEvent.setup()
+      renderSession()
+      await screen.findByRole('table', { name: 'Sets' })
+      const [bench, pull] = store().exercises
+      const remove = workoutExercises.remove
+      let release = () => {}
+      vi.spyOn(workoutExercises, 'remove')
+        .mockRejectedValueOnce(new Error('QuotaExceededError'))
+        .mockImplementationOnce(async (id) => {
+          await new Promise<void>((resolve) => (release = resolve))
+          return remove(id)
+        })
+      await act(() => store().removeExercise(bench.exercise.id))
+
+      expect(await screen.findByRole('heading', { level: 2, name: 'Pull-Up' })).toBeInTheDocument()
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /Exercise removal for Barbell Bench Press didn.t save/,
+      )
+      await user.click(screen.getByRole('button', { name: 'Retry save' }))
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /Saving exercise removal for Barbell Bench Press/,
+      )
+      await act(async () => release())
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+      const reopened = await workouts.loadSession(store().workout!.id)
+      expect(reopened?.exercises.map((entry) => entry.exercise.id)).toEqual([pull.exercise.id])
     })
 
     it('a successful Retry returns focus to where it was', async () => {

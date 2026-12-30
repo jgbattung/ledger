@@ -9,7 +9,7 @@ function git(...args: string[]) {
   return execFileSync('git', args, { encoding: 'utf8' }).trim();
 }
 
-function build(root: string, revision: string, tree: string) {
+function build(root: string, revision: string, tree: string, deadline: number) {
   // Use a private index so neither checkout touches the developer's files.
   mkdirSync(root);
   const env = { ...process.env, GIT_INDEX_FILE: root + '.index' };
@@ -20,7 +20,9 @@ function build(root: string, revision: string, tree: string) {
   writeFileSync(html, readFileSync(html, 'utf8').replace('</head>',
     '<meta name="release" content="' + revision + '"></head>'));
   for (const args of [['ci', '--prefer-offline', '--no-audit', '--no-fund'], ['run', 'build']]) {
-    execFileSync(process.execPath, [process.env.npm_execpath!, ...args], { cwd: root });
+    execFileSync(process.execPath, [process.env.npm_execpath!, ...args], {
+      cwd: root, timeout: Math.max(1, Math.ceil(deadline - performance.now())),
+    });
   }
   return join(root, 'dist');
 }
@@ -31,7 +33,7 @@ const types: Record<string, string> = {
   '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export async function releases(temp: string) {
+export async function releases(temp: string, events: string[], deadline: number) {
   const previous = git('rev-parse', '--verify', (process.env.LEDGER_BASE_SHA || 'origin/main') + '^{commit}');
   const candidate = git('rev-parse', 'HEAD');
   const tree = git('write-tree');
@@ -39,18 +41,32 @@ export async function releases(temp: string) {
   if (previous === candidate || git('rev-parse', previous + '^{tree}') === tree) {
     throw new Error('Upgrade requires distinct previous and candidate revisions');
   }
-  const a = build(join(temp, 'previous'), previous, previous);
-  const b = build(join(temp, 'candidate'), identity, tree);
+  function timedBuild(name: string, revision: string, source: string) {
+    const start = performance.now();
+    try {
+      return build(join(temp, name), revision, source, deadline);
+    } finally {
+      events.push(`${name} ${revision} elapsed ${Math.round(performance.now() - start)} ms`);
+    }
+  }
+  const a = timedBuild('previous', previous, previous);
+  const b = timedBuild('candidate', identity, tree);
   if (readFileSync(join(a, 'sw.js')).equals(readFileSync(join(b, 'sw.js')))) {
     throw new Error('Both releases produced the same worker');
   }
 
   let directory = a;
   let connected = true;
-  const unexpected: string[] = [];
+  const blocked: {
+    url: string, method: string, serviceWorker: string | null, destination: string | null,
+  }[] = [];
   const server = createServer(async (req, res) => {
     if (!connected) {
-      unexpected.push(req.url!);
+      blocked.push({
+        url: req.url!, method: req.method!,
+        serviceWorker: req.headers['service-worker'] ?? null,
+        destination: req.headers['sec-fetch-dest'] ?? null,
+      });
       req.socket.destroy();
       return;
     }
@@ -79,7 +95,13 @@ export async function releases(temp: string) {
     deploy() { directory = b; },
     disconnect() { connected = false; },
     reconnect() { connected = true; },
-    unexpected,
+    blocked,
+    get unexpected() {
+      return blocked.filter(request => !(
+        request.method === 'GET' && request.url === '/sw.js' &&
+        request.serviceWorker === 'script' && request.destination === 'serviceworker'
+      ));
+    },
     close() { server.close(); },
   };
 }

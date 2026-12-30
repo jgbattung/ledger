@@ -433,6 +433,19 @@ describe('SessionPage', () => {
       expect((await db.sets.get(bench.sets[2].id))?.completedAt).toBeTypeOf('number')
     })
 
+    it('a successful Retry returns focus to where it was', async () => {
+      await startPush()
+      const user = userEvent.setup()
+      renderSession()
+      const before = await screen.findByRole('button', { name: 'Workout menu' })
+      await failCheck(store().exercises[0].sets[0].id)
+      const retry = await screen.findByRole('button', { name: 'Retry save' })
+      act(() => before.focus())
+      await user.click(retry)
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+      expect(before).toHaveFocus()
+    })
+
     it('a failed workout note is announced and retried inside its sheet', async () => {
       await startPush()
       const user = userEvent.setup()

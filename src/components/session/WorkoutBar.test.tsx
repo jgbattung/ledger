@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
-import { programs } from '@/db/repos'
+import { programs, sets } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
 import { seedProgram } from '@/routes/editorTestUtils'
 import { __resetRestTimerForTests, useRestTimerStore } from '@/stores/restTimerStore'
@@ -94,6 +94,20 @@ describe('WorkoutBar', () => {
       store().toggleComplete(first.id, 'kg')
     })
     expect(link).toHaveTextContent(`1 of ${total} sets`)
+  })
+
+  it('says a workout edit is not saved until Retry saves it', async () => {
+    await startWorkout()
+    renderBar()
+    const link = await screen.findByRole('link', { name: 'Open workout, Push A' })
+    const patchMany = vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(new Error('QuotaExceededError'))
+    act(() => store().setRir(store().exercises[0].sets[0].id, 1, false))
+    expect(await within(link).findByRole('status')).toHaveTextContent('Not saved. Open to retry.')
+
+    await act(() => store().retrySave())
+    patchMany.mockRestore()
+    expect(within(link).queryByRole('status')).toBeNull()
+    expect(link).toHaveTextContent(/0 of \d+ sets/)
   })
 
   it('Pause and Stop never navigate; a confirmed Stop leaves you on the current tab', async () => {

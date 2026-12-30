@@ -132,7 +132,7 @@ test('an installed update waits and recovers a workout offline and from file', a
     expect(await cold.evaluate(() => navigator.onLine)).toBe(false);
     await rememberClient(cold, builds.identity);
     await expect(cold.locator('html')).toHaveClass(/\bdark\b/);
-    expect(builds.unexpected).toEqual([]);
+    expect(builds.unexpected()).toEqual([]);
     events.push('B controlled the offline cold document, zero unexpected origin requests');
     await cold.getByRole('link', { name: 'Open workout, Push A' }).click();
     await expect(cold.getByRole('button', { name: 'Set 1 weight in kilograms' })).toHaveText('60');
@@ -158,7 +158,7 @@ test('an installed update waits and recovers a workout offline and from file', a
     await cold.goto('/more/data');
     const backup = await downloadBackup(cold);
     await context.close();
-    expect(builds.unexpected).toEqual([]);
+    expect(builds.unexpected()).toEqual([]);
     events.push('Offline backup complete, zero unexpected origin requests through shutdown');
 
     builds.reconnect();

@@ -54,7 +54,10 @@ export async function releases(temp: string, events: string[], deadline: number)
   if (readFileSync(join(a, 'sw.js')).equals(readFileSync(join(b, 'sw.js')))) {
     throw new Error('Both releases produced the same worker');
   }
+  return { previous, candidate, identity, ...await serve(a, b) };
+}
 
+export async function serve(a: string, b: string) {
   let directory = a;
   let connected = true;
   const blocked: {
@@ -91,12 +94,11 @@ export async function releases(temp: string, events: string[], deadline: number)
   if (!address || typeof address === 'string') throw new Error('Missing loopback address');
   return {
     origin: 'http://127.0.0.1:' + address.port,
-    previous, candidate, identity,
     deploy() { directory = b; },
     disconnect() { connected = false; },
     reconnect() { connected = true; },
     blocked,
-    get unexpected() {
+    unexpected() {
       return blocked.filter(request => !(
         request.method === 'GET' && request.url === '/sw.js' &&
         request.serviceWorker === 'script' && request.destination === 'serviceworker'

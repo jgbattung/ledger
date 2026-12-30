@@ -626,9 +626,12 @@ export const useSessionStore = create<SessionState>((set, get) => {
    * includes to IndexedDB immediately instead of waiting for the list or the
    * 400ms debounce. All unsaved set edits go in one transaction, so none reaches
    * disk without an L/R change or removal it depends on; IndexedDB keeps
-   * same-store transactions in creation order.
+   * same-store transactions in creation order. Nothing starts during a discard:
+   * the repo only changes the workout status, so a flush would write abandoned
+   * edits to a discarded workout.
    */
   const flushPending = () => {
+    if (discarding) return
     queueNotes()
     const uncovered = list.filter((entry) => entry.kind !== 'action' && entry.running === 0)
     if (uncovered.some((entry) => entry.kind === 'set')) {

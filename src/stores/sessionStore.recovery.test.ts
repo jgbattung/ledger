@@ -4,7 +4,7 @@ import { resetDb } from '@/db/test-utils'
 import { sets } from '@/db/repos/sets'
 import { workouts } from '@/db/repos/workouts'
 import { workoutExercises } from '@/db/repos/workoutExercises'
-import type { Set as SetRecord } from '@/db/types'
+import type { ExerciseRef, Set as SetRecord } from '@/db/types'
 import { useSessionStore } from '@/stores/sessionStore'
 import { __resetRestTimerForTests, useRestTimerStore } from '@/stores/restTimerStore'
 import { seedProgram } from '@/workouts/test-fixtures'
@@ -14,16 +14,16 @@ import type { PadKey } from '@/workouts/model'
 type Recovery = {
   saveIssue: {
     status: 'failed' | 'retrying'
-    edit: { label: string; workoutExerciseId: string | null }
+    edit: { label: string; workoutExerciseId: string | null; exerciseRef?: ExerciseRef }
   } | null
   retrySave: () => Promise<boolean>
 }
 const store = () => useSessionStore.getState() as ReturnType<typeof useSessionStore.getState> & Recovery
 
 const JOURNAL_KEY = 'ledger.pendingNotes'
-const journalled = () =>
+const journal = () =>
   (JSON.parse(localStorage.getItem(JOURNAL_KEY) ?? 'null') as { notes: Record<string, string> } | null)?.notes
-    .workout
+const journalled = () => journal()?.workout
 
 const quota = () => new Error('QuotaExceededError')
 
@@ -112,9 +112,9 @@ const isLR = (rows: SetRecord[]) => rows.map((row) => row.unilateral != null)
 
 /** Forced close and reopen: only localStorage and IndexedDB survive. */
 async function coldReopen() {
-  const journal = localStorage.getItem(JOURNAL_KEY)
+  const saved = localStorage.getItem(JOURNAL_KEY)
   store().reset()
-  if (journal !== null) localStorage.setItem(JOURNAL_KEY, journal)
+  if (saved !== null) localStorage.setItem(JOURNAL_KEY, saved)
   await store().hydrate()
 }
 
@@ -391,6 +391,62 @@ describe('sessionStore - failed writes (LG-074)', () => {
       await until(async () => expect(await storedNote()).toBe('C'))
       await ticks()
       expect(journalled()).toBe('C')
+    })
+
+    describe('of an exercise', () => {
+      const exerciseNotes = () => store().exercises.map((entry) => entry.exercise.notes)
+      const storedNotes = async () =>
+        (await workouts.loadSession(store().workout!.id))!.exercises.map((entry) => entry.exercise.notes)
+
+      it('a rejected note stays with its exercise, and Retry saves the correction there', async () => {
+        const [bench, fly] = await startPush()
+        const setNotes = vi.spyOn(workoutExercises, 'setNotes').mockRejectedValueOnce(quota())
+        store().setExerciseNote(bench.exercise.id, 'elbows out')
+        store().focusExercise(fly.exercise.id)
+        await store().flushNotes()
+
+        expect(store().saveIssue).toEqual({
+          status: 'failed',
+          edit: {
+            label: 'Exercise note',
+            workoutExerciseId: bench.exercise.id,
+            exerciseRef: { source: 'db', exerciseId: 'bench' },
+          },
+        })
+        expect(exerciseNotes()).toEqual(['elbows out', undefined])
+        expect(await storedNotes()).toEqual([undefined, undefined])
+        expect(journal()).toEqual({ [bench.exercise.id]: 'elbows out' })
+
+        setNotes.mockClear()
+        store().setExerciseNote(bench.exercise.id, 'elbows in')
+        expect(await store().retrySave()).toBe(true)
+        expect(setNotes.mock.calls).toEqual([[bench.exercise.id, 'elbows in']])
+        expect(journal()).toBeUndefined()
+        await coldReopen()
+        expect(exerciseNotes()).toEqual(['elbows in', undefined])
+      })
+
+      it('saving the workout note or the exercise note leaves the other one journalled', async () => {
+        const [bench] = await startPush()
+        vi.spyOn(workoutExercises, 'setNotes').mockRejectedValueOnce(quota())
+        store().setWorkoutNote('tired')
+        store().setExerciseNote(bench.exercise.id, 'elbows in')
+        await store().flushNotes()
+        expect(store().saveIssue?.edit.label).toBe('Exercise note')
+        expect(await storedNote()).toBe('tired')
+        expect(journal()).toEqual({ [bench.exercise.id]: 'elbows in' })
+
+        vi.spyOn(workouts, 'setNotes').mockRejectedValueOnce(quota())
+        store().setWorkoutNote('very tired')
+        expect(await store().retrySave()).toBe(false)
+        expect(store().saveIssue?.edit.label).toBe('Workout note')
+        expect(await storedNotes()).toEqual(['elbows in', undefined])
+        expect(journal()).toEqual({ workout: 'very tired' })
+
+        expect(await store().retrySave()).toBe(true)
+        expect(await storedNote()).toBe('very tired')
+        expect(journal()).toBeUndefined()
+      })
     })
   })
 

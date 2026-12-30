@@ -39,7 +39,12 @@ export type SessionExercise = { exercise: WorkoutExercise; sets: SetRecord[]; wa
 export type PadState = { setId: string; entry: PadEntry }
 
 /** Names an unsaved edit for the recovery alert. */
-export type SaveEdit = { label: string; workoutExerciseId: string | null }
+export type SaveEdit = {
+  label: string
+  workoutExerciseId: string | null
+  /** Taken when the edit is made, so an exercise that has left the workout is still named. */
+  exerciseRef?: ExerciseRef
+}
 
 /** Thrown by `finish` while an edit is not saved. */
 export class UnsavedEditsError extends Error {
@@ -328,6 +333,14 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
   const halted = () => get().saveIssue?.status === 'failed'
 
+  /** Names an edit of one exercise; call it while the exercise is still in memory. */
+  const exerciseEdit = (label: string, workoutExerciseId: string): SaveEdit => ({
+    label,
+    workoutExerciseId,
+    exerciseRef: get().exercises.find((entry) => entry.exercise.id === workoutExerciseId)?.exercise
+      .exerciseRef,
+  })
+
   /** Stops at the failed entry: waiting callers give up and writes that are not held are dropped. */
   const halt = (failed: Entry, error: unknown) => {
     failedEntry = failed
@@ -446,10 +459,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
   const setEdit = (found: NonNullable<ReturnType<typeof findSet>>): SaveEdit => {
     const rows = found.warmup ? found.entry.warmups : found.entry.sets
     const number = rows.findIndex((row) => row.id === found.set.id) + 1
-    return {
-      label: `${found.warmup ? 'Warm-up' : 'Set'} ${number}`,
-      workoutExerciseId: found.entry.exercise.id,
-    }
+    return exerciseEdit(`${found.warmup ? 'Warm-up' : 'Set'} ${number}`, found.entry.exercise.id)
   }
 
   /** Queues a check (`completedAt`) or an uncheck (`undefined`) of a set. */
@@ -537,7 +547,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       const edit: SaveEdit =
         key === WORKOUT_NOTE_KEY
           ? { label: 'Workout note', workoutExerciseId: null }
-          : { label: 'Exercise note', workoutExerciseId: key }
+          : exerciseEdit('Exercise note', key)
       list.push({ kind: 'note', edit, running: 0, workoutId, key, text })
     }
     kick()
@@ -683,7 +693,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       openSwipeSetId: null,
     }))
     if (changes.length > 0) {
-      queueSets({ label: 'L/R change', workoutExerciseId }, workoutExerciseId, changes)
+      queueSets(exerciseEdit('L/R change', workoutExerciseId), workoutExerciseId, changes)
     }
   }
 
@@ -746,7 +756,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     const target = Math.min(WARMUP_MAX, Math.max(0, Math.round(count)))
     const current = entry.warmups
     if (target === current.length) return
-    const edit: SaveEdit = { label: 'Warm-ups', workoutExerciseId }
+    const edit = exerciseEdit('Warm-ups', workoutExerciseId)
     const noneChecked = current.every((row) => row.completedAt == null)
     const firstWeight = entry.sets[0]?.weight ?? 0
 
@@ -1025,7 +1035,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     async addSet(workoutExerciseId) {
       if (get().saveIssue && !(await retrySave())) return
       await enqueue(
-        { label: 'New set', workoutExerciseId },
+        exerciseEdit('New set', workoutExerciseId),
         async () => {
           const created = await sets.add(workoutExerciseId)
           set((state) => ({
@@ -1066,7 +1076,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
         openSwipeSetId: null,
       }))
       queueSets(
-        { label: 'Set removal', workoutExerciseId },
+        exerciseEdit('Set removal', workoutExerciseId),
         workoutExerciseId,
         [[setId, { deletedAt: Date.now() }]],
         true,
@@ -1080,7 +1090,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     async swap(workoutExerciseId, newRef, mode) {
       if (get().saveIssue && !(await retrySave())) return false
       const swapped = await enqueue(
-        { label: 'Exercise swap', workoutExerciseId },
+        exerciseEdit('Exercise swap', workoutExerciseId),
         () => workoutExercises.swap(workoutExerciseId, newRef, mode),
         { once: true },
       )
@@ -1143,6 +1153,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       noteTimers.delete(workoutExerciseId)
       if (pendingNotes.delete(workoutExerciseId)) unjournalNote(workoutExerciseId)
 
+      const edit = exerciseEdit('Exercise removal', workoutExerciseId)
       const wasFocused = get().focusedExerciseId === workoutExerciseId
       const neighbour = exercises[index + 1] ?? exercises[index - 1]
       set((state) => ({
@@ -1153,9 +1164,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
         pad: state.pad && setIds.has(state.pad.setId) ? null : state.pad,
         openSwipeSetId: null,
       }))
-      await enqueue({ label: 'Exercise removal', workoutExerciseId }, () =>
-        workoutExercises.remove(workoutExerciseId),
-      )
+      await enqueue(edit, () => workoutExercises.remove(workoutExerciseId))
     },
 
     setExerciseNote(workoutExerciseId, notes) {

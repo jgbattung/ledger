@@ -15,19 +15,16 @@ const inSentence = (label: string) =>
  */
 export function SaveRecoveryCard({ className }: { className?: string }) {
   const issue = useSessionStore((state) => state.saveIssue)
-  const exercise = useSessionStore((state) => {
-    const id = state.saveIssue?.edit.workoutExerciseId
-    if (!id || id === state.focusedExerciseId) return undefined
-    return state.exercises.find((entry) => entry.exercise.id === id)?.exercise
-  })
+  const focusedId = useSessionStore((state) => state.focusedExerciseId)
   const cardRef = useRef<HTMLDivElement>(null)
   const before = useRef<HTMLElement | null>(null)
 
   if (!issue) return null
 
   const retrying = issue.status === 'retrying'
-  const name = exercise ? ` for ${exerciseName(exercise.exerciseRef)}` : ''
-  const { label } = issue.edit
+  const { label, workoutExerciseId, exerciseRef } = issue.edit
+  const name =
+    exerciseRef && workoutExerciseId !== focusedId ? ` for ${exerciseName(exerciseRef)}` : ''
 
   const retry = async () => {
     const card = cardRef.current

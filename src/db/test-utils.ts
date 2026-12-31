@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import { db } from '@/db/ledger'
 
 /**
@@ -9,6 +10,33 @@ export async function resetDb(): Promise<void> {
   await db.transaction('rw', db.tables, async () => {
     await Promise.all(db.tables.map((table) => table.clear()))
   })
+}
+
+/** The tables of the transactions that the recovery tests hold. */
+export const FINISH_SCOPE = ['workouts', 'workoutExercises', 'sets', 'programs', 'programDays', 'syncState']
+export const SET_WRITE_SCOPE = ['sets', 'syncState']
+
+/**
+ * Keeps the next Dexie transaction over exactly these tables from starting
+ * until `release`, as a busy database would. The repo code then runs for real.
+ * To make it fail, reject the table write it makes before releasing it.
+ * `requested` counts the transactions asked for over these tables.
+ * Undone by `vi.restoreAllMocks`.
+ */
+export function holdTransaction(scope: string[]) {
+  let release = () => {}
+  const opened = new Promise<void>((resolve) => (release = resolve))
+  let requested = 0
+  const start = db.transaction.bind(db) as (...args: unknown[]) => unknown
+  const names = (args: unknown[]) =>
+    (args.slice(1, -1).flat() as { name: string }[]).map((table) => table.name)
+  const wanted = [...scope].sort().join()
+  vi.spyOn(db, 'transaction').mockImplementation(((...args: unknown[]) => {
+    if (names(args).sort().join() !== wanted) return start(...args)
+    requested += 1
+    return requested === 1 ? opened.then(() => start(...args)) : start(...args)
+  }) as never)
+  return { release, requested: () => requested }
 }
 
 const base = { createdAt: 1, updatedAt: 2, deletedAt: null }

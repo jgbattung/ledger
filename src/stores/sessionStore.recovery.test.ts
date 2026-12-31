@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { db } from '@/db/ledger'
-import { resetDb } from '@/db/test-utils'
+import { FINISH_SCOPE, holdTransaction, resetDb } from '@/db/test-utils'
 import { programs } from '@/db/repos/programs'
 import { sets } from '@/db/repos/sets'
 import { workouts } from '@/db/repos/workouts'
@@ -83,7 +83,6 @@ const realAdd = sets.add
 const realAddWarmup = sets.addWarmup
 const realWorkoutNotes = workouts.setNotes
 const realDiscard = workouts.discard
-const realFinish = workouts.finish
 const realPause = workouts.pause
 const realLoadSession = workouts.loadSession
 const realInsert = workoutExercises.insert
@@ -1150,15 +1149,25 @@ describe('sessionStore - failed writes (LG-074)', () => {
         return { programId, pushId, workoutId: store().workout!.id }
       }
 
+      /** Holds the finish transaction. `fail` lets it run and rejects its program write. */
+      function holdFinish() {
+        const { release, requested } = holdTransaction(FINISH_SCOPE)
+        const fail = () => {
+          vi.spyOn(db.programs, 'update').mockRejectedValueOnce(quota())
+          release()
+        }
+        gates.push({ pass: release, fail: release })
+        return { pass: release, fail, requested }
+      }
+
       /** Finish tapped, with its commit parked. */
       async function parkFinish() {
-        const spy = vi.spyOn(workouts, 'finish')
-        const gate = hold(spy, realFinish)
+        const gate = holdFinish()
         const outcome = store()
           .finish()
-          .catch(() => 'failed' as const)
-        await until(() => expect(spy).toHaveBeenCalledTimes(1))
-        return { spy, gate, outcome }
+          .catch((error: Error) => error.message)
+        await until(() => expect(gate.requested()).toBe(1))
+        return { gate, outcome }
       }
 
       it('a failed program write keeps the workout open, and it can be finished after a reopen', async () => {
@@ -1185,16 +1194,15 @@ describe('sessionStore - failed writes (LG-074)', () => {
 
       it('every tap on Finish shares one commit and its result', async () => {
         const { programId } = await startLogged(1)
-        const spy = vi.spyOn(workouts, 'finish')
-        const gate = hold(spy, realFinish)
+        const gate = holdFinish()
         const taps = [store().finish(), store().finish()]
-        await until(() => expect(spy).toHaveBeenCalled())
+        await until(() => expect(gate.requested()).toBeGreaterThan(0))
         taps.push(store().finish())
         await ticks()
         gate.pass()
 
         expect(await Promise.all(taps)).toEqual(Array(3).fill({ targetReached: true }))
-        expect(spy).toHaveBeenCalledTimes(1)
+        expect(gate.requested()).toBe(1)
         expect(await program(programId)).toMatchObject({ completedDayIds: [], currentCycleIndex: 1 })
       })
 
@@ -1222,7 +1230,7 @@ describe('sessionStore - failed writes (LG-074)', () => {
 
         gate.fail()
         await discarded
-        expect(await outcome).toBe('failed')
+        expect(await outcome).toBe('QuotaExceededError')
         expect((await db.workouts.get(workoutId))?.status).toBe('discarded')
         expect((await program(programId)).completedDayIds ?? []).toEqual([])
         expect(store()).toMatchObject({ workout: null, finishIssue: null })
@@ -1275,7 +1283,7 @@ describe('sessionStore - failed writes (LG-074)', () => {
           expect(await stored()).toEqual(diskBefore)
 
           gate.fail()
-          expect(await outcome).toBe('failed')
+          expect(await outcome).toBe('QuotaExceededError')
           expect(store().finishIssue).toBe('failed')
           // Nor was one queued for later.
           await store().flushNotes()

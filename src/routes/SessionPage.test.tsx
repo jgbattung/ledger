@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { db } from '@/db/ledger'
 import { programs, sets, settings, workoutExercises, workouts } from '@/db/repos'
-import { resetDb } from '@/db/test-utils'
+import { FINISH_SCOPE, holdTransaction, resetDb, SET_WRITE_SCOPE } from '@/db/test-utils'
 import { setLastTab } from '@/lib/lastTab'
 import { SettingsProvider } from '@/settings/SettingsProvider'
 import { __resetRestTimerForTests, useRestTimerStore } from '@/stores/restTimerStore'
@@ -537,15 +537,15 @@ describe('SessionPage', () => {
       return { programId, pushId, user, summary, visited }
     }
 
-    /** Settles later, when the test says so. */
-    function gate() {
-      let pass = () => {}
-      let fail = () => {}
-      const opened = new Promise<void>((resolve, reject) => {
-        pass = resolve
-        fail = () => reject(new Error('QuotaExceededError'))
-      })
-      return { opened, pass: () => act(async () => pass()), fail: () => act(async () => fail()) }
+    /** Holds the next transaction over `scope`. `fail` lets it run and rejects its write to `table`. */
+    function park(scope: string[], table: typeof db.sets | typeof db.programs) {
+      const { release, requested } = holdTransaction(scope)
+      const pass = () => act(async () => release())
+      const fail = () => {
+        vi.spyOn(table, 'update').mockRejectedValueOnce(new Error('QuotaExceededError'))
+        return pass()
+      }
+      return { pass, fail, requested }
     }
 
     async function confirmDiscard(user: ReturnType<typeof userEvent.setup>) {
@@ -583,13 +583,19 @@ describe('SessionPage', () => {
       expect(await screen.findByText('Workout summary')).toBeInTheDocument()
     })
 
-    it('a set that fails while Retry waits for it shows only its own card, and Finish is back once it is saved', async () => {
+    it('a set that fails before or while Retry waits for it shows only its own card, and Finish is back once it is saved', async () => {
       const { user, summary, visited } = await failFinish()
-      const write = gate()
-      const spy = vi.spyOn(sets, 'patchMany').mockImplementationOnce(() => write.opened)
       const id = setIds()[0]
+      // With both failed, the save goes first; the failed finish is still there after it.
+      vi.spyOn(db.sets, 'update').mockRejectedValueOnce(new Error('QuotaExceededError'))
+      logReps(id, '7')
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/didn.t save/))
+      await user.click(screen.getByRole('button', { name: 'Retry save' }))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(FAILED))
+
+      const write = park(SET_WRITE_SCOPE, db.sets)
       logReps(id, '9')
-      await waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(write.requested()).toBe(1))
       await user.click(screen.getByRole('button', { name: 'Retry finish' }))
       await write.fail()
 
@@ -606,17 +612,13 @@ describe('SessionPage', () => {
       /** Retry tapped with its commit parked. */
       async function parkRetry() {
         const failed = await failFinish()
-        const commit = gate()
-        const finish = workouts.finish
-        vi.spyOn(workouts, 'finish').mockImplementationOnce(async (id) => {
-          await commit.opened
-          return finish(id)
-        })
+        const commit = park(FINISH_SCOPE, db.programs)
         await failed.user.click(screen.getByRole('button', { name: 'Retry finish' }))
         expect(await screen.findByRole('alert')).toHaveTextContent(
           /Finishing this workout.*Keep this workout open\./,
         )
         expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+        await waitFor(() => expect(commit.requested()).toBe(1))
         return { ...failed, commit }
       }
 
@@ -644,14 +646,9 @@ describe('SessionPage', () => {
 
       it('opens the Workout tab when the finish still waited for a set, so the discard ran first', async () => {
         const { programId, user, visited } = await failFinish()
-        const write = gate()
-        const patchMany = sets.patchMany
-        const spy = vi.spyOn(sets, 'patchMany').mockImplementationOnce(async (entries) => {
-          await write.opened
-          return patchMany(entries)
-        })
+        const write = park(SET_WRITE_SCOPE, db.sets)
         logReps(setIds()[0], '9')
-        await waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
+        await waitFor(() => expect(write.requested()).toBe(1))
         await user.click(screen.getByRole('button', { name: 'Retry finish' }))
         await confirmDiscard(user)
         expect(visited).toEqual([])

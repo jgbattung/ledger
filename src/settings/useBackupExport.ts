@@ -6,7 +6,7 @@ import { useSettings } from '@/settings/SettingsProvider'
 
 /** Exports and downloads the full backup, then records when it happened. */
 export function useBackupExport() {
-  const { settings, updateSettings } = useSettings()
+  const { settings, recordExport } = useSettings()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pendingRef = useRef(false)
@@ -20,8 +20,9 @@ export function useBackupExport() {
       const snapshot = await dataTransfer.exportSnapshot()
       const file = await serializeBackup(snapshot)
       downloadFile(file, backupFilename(snapshot.exportedAt))
-      // Only reached once the download has started.
-      updateSettings({ backup: { ...settings.backup, lastExportAt: snapshot.exportedAt } })
+      // Only reached once the download has started, so a date that cannot be
+      // stored is not an export failure.
+      await recordExport(snapshot.exportedAt).catch(() => {})
     } catch {
       setError("Couldn't export your backup. Try again.")
     } finally {

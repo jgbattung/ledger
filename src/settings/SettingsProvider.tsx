@@ -16,9 +16,14 @@ function resolveSystemTheme(): 'light' | 'dark' {
 /** The sRGB value of `--background` in `src/index.css`, per theme. */
 const THEME_COLORS = { light: '#ffffff', dark: '#0a1016' }
 
+/** Preferences only: backup dates and the revision have their own writers. */
+type SettingsPatch = Partial<Omit<Settings, 'id' | 'createdAt' | 'backup' | 'sync' | 'device'>>
+
 type SettingsContextValue = {
   settings: Settings | null
-  updateSettings: (patch: Partial<Omit<Settings, 'id' | 'createdAt'>>) => void
+  updateSettings: (patch: SettingsPatch) => void
+  recordExport: (exportedAt: number) => Promise<void>
+  snoozeReminder: (until: number) => Promise<void>
   theme: Theme
   resolvedTheme: 'light' | 'dark'
   setTheme: (theme: Theme) => void
@@ -65,15 +70,30 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(STORAGE_KEYS.theme, theme)
   }, [theme])
 
-  const updateSettings = (patch: Partial<Omit<Settings, 'id' | 'createdAt'>>) => {
+  const updateSettings = (patch: SettingsPatch) => {
     setSettings((prev) => (prev ? { ...prev, ...patch } : prev))
     void settingsRepo.update(patch)
   }
 
   const setTheme = (next: Theme) => updateSettings({ theme: next })
 
+  const showBackup = (backup: Settings['backup']) =>
+    setSettings((prev) => (prev ? { ...prev, backup } : prev))
+  const recordExport = async (exportedAt: number) =>
+    showBackup(await settingsRepo.recordExport(exportedAt))
+  const snoozeReminder = async (until: number) =>
+    showBackup(await settingsRepo.snoozeReminder(until))
+
   const value = useMemo(
-    () => ({ settings, updateSettings, theme, resolvedTheme, setTheme }),
+    () => ({
+      settings,
+      updateSettings,
+      recordExport,
+      snoozeReminder,
+      theme,
+      resolvedTheme,
+      setTheme,
+    }),
     [settings, theme, resolvedTheme],
   )
 

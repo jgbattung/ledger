@@ -8,13 +8,12 @@ import { useBackupExport } from '@/settings/useBackupExport'
 
 /** Warns on the Dashboard when nothing has backed the data up for a week (design-system 21). */
 export function BackupBanner() {
-  const { settings, updateSettings } = useSettings()
+  const { settings, snoozeReminder } = useSettings()
   const { exportBackup, pending, error } = useBackupExport()
 
   if (!settings || !isBackupStale(settings, now())) return null
 
-  const snooze = () =>
-    updateSettings({ backup: { ...settings.backup, reminderSnoozedUntil: now() + WEEK_MS } })
+  const snooze = () => void snoozeReminder(now() + WEEK_MS)
 
   return (
     <section
@@ -35,7 +34,6 @@ export function BackupBanner() {
         >
           {pending ? 'Exporting…' : 'Export now'}
         </Button>
-        {/* Off while exporting: the export rewrites `backup` and would drop the snooze. */}
         <Button
           variant="ghost"
           className="h-touch-min flex-1 text-base"

@@ -4,6 +4,19 @@ import { SETTINGS_ID } from '@/db/repos/settingsRow'
 import { ensureSettingsRow, markDirty } from '@/db/repos/syncState'
 import type { Settings } from '@/db/types'
 
+/** Changes `backup` on the freshly read row, so another tab's value survives. */
+function patchBackup(
+  change: (backup: Settings['backup']) => Settings['backup'],
+): Promise<Settings['backup']> {
+  return db.transaction('rw', db.settings, async () => {
+    const row = await db.settings.get(SETTINGS_ID)
+    if (!row) return {}
+    const backup = change(row.backup)
+    await db.settings.update(SETTINGS_ID, { backup })
+    return backup
+  })
+}
+
 /**
  * `settings` is a single row keyed by the literal id 'settings'. It is
  * never soft-deleted, so it does not use the shared createRepo factory.
@@ -33,5 +46,22 @@ export const settings = {
       await db.settings.update(SETTINGS_ID, { ...safePatch, updatedAt: now() })
       await markDirty('settings', SETTINGS_ID)
     })
+  },
+
+  /**
+   * Records an export date, keeping the later of the stored and new one.
+   * Device bookkeeping, not an edit: no `updatedAt`, outbox mark or revision.
+   * Writes nothing on an erased phone, so an old date cannot land on it.
+   */
+  async recordExport(exportedAt: number): Promise<Settings['backup']> {
+    return patchBackup((backup) => ({
+      ...backup,
+      lastExportAt: Math.max(backup.lastExportAt ?? exportedAt, exportedAt),
+    }))
+  },
+
+  /** Hides the backup reminder until `until`. Bookkeeping, like `recordExport`. */
+  async snoozeReminder(until: number): Promise<Settings['backup']> {
+    return patchBackup((backup) => ({ ...backup, reminderSnoozedUntil: until }))
   },
 }

@@ -101,7 +101,7 @@ function buildExerciseMeta(history: SeedHistory): ExerciseMeta[] {
  * Seeds an empty database: programs through the real repo (so the targets
  * gate and pass logic run), then back-dated history, bodyweight and exercise
  * meta as raw rows with the same `syncState` dirty marks repo writes leave.
- * Settings are not written; `settings.getOrInit()` creates PRD defaults.
+ * The repo writes create the default settings row, as any user write does.
  *
  * All-or-nothing: everything runs inside one `rw` transaction over every
  * table (the repo calls nest inside it), so a failure or a closed tab rolls

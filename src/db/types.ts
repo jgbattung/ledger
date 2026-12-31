@@ -165,6 +165,9 @@ export type WidgetConfig =
   | { type: 'consistency' | 'volume' | 'records' | 'muscles' | 'recent' }
   | { type: 'exercise'; exerciseRef: ExerciseRef }
 
+/** Never exported. `generation` changes on erase and restore, `revision` on every user edit. */
+export type LocalRevision = { generation: string | null; revision: number }
+
 export type Settings = BaseRecord & {
   id: 'settings'
   defaultRir: number
@@ -185,6 +188,8 @@ export type Settings = BaseRecord & {
     lastSyncedAt?: number
     lastPulledAt: Record<string, number>
   }
+  /** This phone's local revision. Absent until the first edit of a row made before it existed. */
+  device?: { generation: string; revision: number }
 }
 
 /** Local-only outbox row for the future sync engine (M7). Never replicated,

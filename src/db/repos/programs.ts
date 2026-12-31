@@ -33,7 +33,7 @@ function hasChanged<T extends BaseRecord>(existing: T, fields: Partial<T>): bool
 
 /**
  * Deactivates every active program except `keepId`. Runs inside the caller's
- * transaction (programs + syncState).
+ * transaction (programs + settings + syncState).
  */
 async function deactivateOthers(keepId: string, timestamp: number): Promise<void> {
   // IndexedDB keys cannot be boolean, so a boolean-valued index cannot be
@@ -47,7 +47,7 @@ async function deactivateOthers(keepId: string, timestamp: number): Promise<void
 }
 
 async function patchLiveProgram(id: string, patch: Partial<Program>): Promise<void> {
-  await db.transaction('rw', db.programs, db.syncState, async () => {
+  await db.transaction('rw', db.programs, db.settings, db.syncState, async () => {
     const program = await db.programs.get(id)
     if (!program || program.deletedAt != null) return
     await db.programs.update(id, { ...patch, updatedAt: now() })
@@ -64,7 +64,7 @@ async function changePass(
   dayId: string,
   change: (completed: string[]) => string[] | null,
 ): Promise<{ targetReached: boolean }> {
-  return db.transaction('rw', [db.programs, db.programDays, db.syncState], async () => {
+  return db.transaction('rw', [db.programs, db.programDays, db.settings, db.syncState], async () => {
     const program = await db.programs.get(id)
     if (!program || program.deletedAt != null) throw new Error('Program not found')
     const days = (await db.programDays.where('programId').equals(id).toArray())
@@ -103,7 +103,7 @@ export const programs = {
   async setActive(id: string): Promise<void> {
     await db.transaction(
       'rw',
-      [db.programs, db.programDays, db.programExercises, db.syncState],
+      [db.programs, db.programDays, db.programExercises, db.settings, db.syncState],
       async () => {
         const target = await db.programs.get(id)
         if (!target || target.deletedAt != null) throw new Error('Program not found')
@@ -133,7 +133,7 @@ export const programs = {
 
   /** Removes the target ("Keep going"); counting continues. */
   async clearTarget(id: string): Promise<void> {
-    await db.transaction('rw', db.programs, db.syncState, async () => {
+    await db.transaction('rw', db.programs, db.settings, db.syncState, async () => {
       const program = await db.programs.get(id)
       if (!program || program.deletedAt != null) return
       const { targetCycleCount: _removed, ...rest } = program
@@ -211,7 +211,7 @@ export const programs = {
   async saveTree(draft: ProgramDraft, opts: { activate?: boolean } = {}): Promise<string> {
     await db.transaction(
       'rw',
-      [db.programs, db.programDays, db.programExercises, db.syncState],
+      [db.programs, db.programDays, db.programExercises, db.settings, db.syncState],
       async () => {
         const timestamp = now()
         const existingProgram = await db.programs.get(draft.id)
@@ -385,7 +385,7 @@ export const programs = {
   async softDeleteCascade(id: string): Promise<void> {
     await db.transaction(
       'rw',
-      [db.programs, db.programDays, db.programExercises, db.syncState],
+      [db.programs, db.programDays, db.programExercises, db.settings, db.syncState],
       async () => {
         const program = await db.programs.get(id)
         if (!program || program.deletedAt != null) return

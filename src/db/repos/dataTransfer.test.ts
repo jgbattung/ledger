@@ -2,9 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseBackup } from '@/db/backup/backupFile'
 import { db } from '@/db/ledger'
-import { dataTransfer, workouts, type BackupSnapshot } from '@/db/repos'
+import {
+  dataTransfer,
+  StaleRestoreError,
+  WorkoutInProgressError,
+  workouts,
+  type BackupSnapshot,
+} from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
-import type { BaseRecord, Settings } from '@/db/types'
+import type { BaseRecord } from '@/db/types'
 import { addCopy, LAUNCH_BACKUPS, removeRows, rowOf, type BackupFile, type Row } from '@/test/launchBackups'
 
 /** In Node, fake-indexeddb stores real Blobs, so photo bytes are compared too. */
@@ -34,11 +40,7 @@ async function storeRows(file: BackupFile) {
 }
 
 /** The state of the database that a restore must still find, as an export returns it. */
-const currentState = async () =>
-  ((await dataTransfer.exportSnapshot()) as BackupSnapshot & { state: unknown }).state
-
-const restore = (snapshot: BackupSnapshot, expected: unknown) =>
-  (dataTransfer.restoreSnapshot as (snapshot: BackupSnapshot, expected: unknown) => Promise<void>)(snapshot, expected)
+const currentState = async () => (await dataTransfer.exportSnapshot()).state
 
 /** The file to restore: other rows than the phone's, with a paused workout. */
 function incoming(change: (file: BackupFile) => void = () => {}): BackupFile {
@@ -58,7 +60,7 @@ afterEach(() => vi.useRealTimers())
 
 describe('dataTransfer.restoreSnapshot', () => {
   const stamp = (device: { generation: string; revision: number }) =>
-    db.settings.update('settings', { device } as Partial<Settings>)
+    db.settings.update('settings', { device })
 
   /** As the previous build saves a program: no settings write, so no revision. */
   const renameAsPreviousBuild = async (at: number) => {
@@ -77,9 +79,15 @@ describe('dataTransfer.restoreSnapshot', () => {
     await db.photos.put({ ...photo, [field]: new Blob([bytes], { type: photo[field]!.type }) })
   }
 
-  it.each<{ when: string; device?: false; change: () => Promise<unknown> }>([
+  it.each<{
+    when: string
+    device?: false
+    error?: typeof WorkoutInProgressError
+    change: () => Promise<unknown>
+  }>([
     {
       when: 'a workout was started',
+      error: WorkoutInProgressError,
       change: async () => {
         await db.workouts.add(rowOf(paused(), 'workouts', 'w3') as never)
         await db.workoutExercises.add(rowOf(paused(), 'workoutExercises', 'e3') as never)
@@ -92,7 +100,7 @@ describe('dataTransfer.restoreSnapshot', () => {
     { when: 'the previous build replaced a photo', device: false, change: () => changePhotoByte('blob') },
     { when: 'the previous build replaced a thumbnail', device: false, change: () => changePhotoByte('thumbnailBlob') },
     { when: 'the phone was erased', change: () => db.transaction('rw', db.tables, () => Promise.all(db.tables.map((table) => table.clear()))) },
-  ])('writes nothing when $when after the preview', async ({ device, change }) => {
+  ])('writes nothing when $when after the preview', async ({ device, error, change }) => {
     await storeRows(finished())
     if (device !== false) await stamp({ generation: 'here', revision: 3 })
     // Already waiting to sync, last written at this very clock value.
@@ -102,7 +110,9 @@ describe('dataTransfer.restoreSnapshot', () => {
     await change()
     const before = await readDatabase()
 
-    await expect(restore(read(incoming()), expected)).rejects.toThrow()
+    await expect(dataTransfer.restoreSnapshot(read(incoming()), expected)).rejects.toThrow(
+      error ?? StaleRestoreError,
+    )
 
     expect(await readDatabase()).toEqual(before)
   })
@@ -138,7 +148,9 @@ describe('dataTransfer.restoreSnapshot', () => {
     const { photos } = read(incoming()).tables
     const snapshot = { ...tables(), tables: { ...tables().tables, photos } } as unknown as BackupSnapshot
 
-    await expect(restore(snapshot, expected)).rejects.toThrow()
+    await expect(dataTransfer.restoreSnapshot(snapshot, expected)).rejects.toThrow(
+      'The backup rows are not valid',
+    )
 
     expect(await readDatabase()).toEqual(before)
   })
@@ -153,7 +165,7 @@ describe('dataTransfer.restoreSnapshot', () => {
     // Rows of other tables are already replaced when the photos are written.
     db.photos.hook('creating', fail)
     try {
-      await expect(restore(read(incoming()), expected)).rejects.toThrow('forced')
+      await expect(dataTransfer.restoreSnapshot(read(incoming()), expected)).rejects.toThrow('forced')
     } finally {
       db.photos.hook('creating').unsubscribe(fail)
     }
@@ -175,14 +187,14 @@ describe('dataTransfer.restoreSnapshot', () => {
       device: { generation: 'here', revision: 3 },
       backup,
       sync: { autoSyncEnabled: true, lastPulledAt: { sets: 9 }, ...sync },
-    } as Partial<Settings>)
+    })
     await db.syncState.put({ table: 'programs', recordId: 'gone', dirtyAt: 1 })
     const file = incoming(({ tables: { settings: [row] } }) => {
       row.backup = { lastExportAt: FILE_DATES.lastExportAt, reminderSnoozedUntil: FILE_DATES.reminderSnoozedUntil }
       row.sync.lastSyncedAt = FILE_DATES.lastSyncedAt
     })
 
-    await restore(read(file), await currentState())
+    await dataTransfer.restoreSnapshot(read(file), await currentState())
 
     const { syncState, settings, ...restored } = await readDatabase()
     const { settings: [fileSettings], ...fileTables } = file.tables

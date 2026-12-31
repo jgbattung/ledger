@@ -3,7 +3,7 @@ import { parseBackup, serializeBackup } from '@/db/backup/backupFile'
 import { db } from '@/db/ledger'
 import { dataTransfer, settings } from '@/db/repos'
 import { resetDb, STORED_ROWS } from '@/db/test-utils'
-import type { BaseRecord, Photo, Settings } from '@/db/types'
+import type { BaseRecord, Photo } from '@/db/types'
 
 const base = { createdAt: 1, updatedAt: 2, deletedAt: null }
 
@@ -26,7 +26,7 @@ describe('backup file', () => {
       unit: 'lb',
       backup: { lastExportAt: 1_000, reminderSnoozedUntil: 1_800_000_000_000 },
     })
-    const { device, ...storedSettings } = (await settings.get()) as Settings & { device?: object }
+    const { device, ...storedSettings } = (await settings.get())!
     expect(device).toEqual({ generation: expect.any(String), revision: 1 })
     expect(await db.syncState.count()).toBeGreaterThan(0)
 
@@ -65,8 +65,7 @@ describe('backup file', () => {
       thumbnailBlob: new Blob([thumbnail], { type: 'image/webp' }),
     }
 
-    const settingsRow = await settings.getOrInit()
-    const { device: _device, ...exportedSettings } = settingsRow as Settings & { device?: object }
+    const { device: _device, ...exportedSettings } = await settings.getOrInit()
     const file = await serializeBackup({
       schemaVersion: 1,
       exportedAt: 1,

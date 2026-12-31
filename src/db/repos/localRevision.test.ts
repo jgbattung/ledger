@@ -2,16 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '@/db/ledger'
 import { customExercises, dataTransfer, programs, sets, settings, workouts } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
-import type { Settings } from '@/db/types'
 import { programTreeToDraft } from '@/programs/model'
 import { seedProgram } from '@/routes/editorTestUtils'
 
 /** The local revision that guards a restore: every user edit moves it, nothing else does. */
 
-type Device = { generation: string; revision: number }
-
-const storedDevice = async () =>
-  ((await db.settings.get('settings')) as (Settings & { device?: Device }) | undefined)?.device
+const storedDevice = async () => (await db.settings.get('settings'))?.device
 
 /** Every row of every table, the outbox included. */
 async function readDatabase() {
@@ -90,7 +86,7 @@ describe('local revision', () => {
   })
 
   it('is not added by opening or exporting a launch database, only by the first edit', async () => {
-    const { device: _device, ...launchRow } = (await settings.getOrInit()) as Settings & { device?: Device }
+    const { device: _device, ...launchRow } = await settings.getOrInit()
     await db.settings.put(launchRow)
 
     await settings.getOrInit()

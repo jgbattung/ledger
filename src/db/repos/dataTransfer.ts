@@ -78,7 +78,7 @@ async function buildState(tables: Tables): Promise<DestinationState> {
   }
 }
 
-const sameState = (a: DestinationState, b: DestinationState) =>
+export const sameState = (a: DestinationState, b: DestinationState) =>
   a.generation === b.generation && a.revision === b.revision && a.content === b.content
 
 /** Whole-database operations: the backup read and restore (DATA-4) and the erase (DATA-6). */

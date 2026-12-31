@@ -250,6 +250,21 @@
   animation: pop-in var(--duration-pop) var(--ease-out) both;
 }
 
+/*
+ * A button that takes no pointer for its first half second, so the second tap of
+ * a double tap on the sheet before it cannot press it. A delay, not a duration,
+ * so reduced motion does not remove the guard.
+ */
+.tap-guard {
+  animation: tap-guard 1ms 500ms backwards;
+}
+
+@keyframes tap-guard {
+  from {
+    pointer-events: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .exercise-enter,
   .pop-in {

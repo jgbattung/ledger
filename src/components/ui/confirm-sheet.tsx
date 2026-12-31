@@ -28,6 +28,10 @@ type ConfirmSheetProps = {
   confirmDisabled?: boolean
   /** Classes for the sheet itself, such as a width cap. */
   className?: string
+  /** Classes for the confirm button, such as `tap-guard`. */
+  confirmClassName?: string
+  /** For a flow that moves focus itself; `preventDefault` stops the sheet doing it. */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 const BUTTON =
@@ -46,12 +50,15 @@ export function ConfirmSheet({
   pending,
   confirmDisabled,
   className,
+  confirmClassName,
+  onCloseAutoFocus,
 }: ConfirmSheetProps) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         className={className}
+        onCloseAutoFocus={onCloseAutoFocus}
         onOpenAutoFocus={(event) => {
           // Never land focus on a destructive confirm.
           if (tone === 'destructive') {
@@ -80,6 +87,7 @@ export function ConfirmSheet({
                   : tone === 'quiet'
                     ? 'bg-secondary text-secondary-foreground hover:bg-accent'
                     : 'bg-primary text-primary-foreground hover:bg-primary/90',
+              confirmClassName,
             )}
           >
             {confirmLabel}

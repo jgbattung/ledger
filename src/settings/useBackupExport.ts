@@ -7,9 +7,10 @@ import { useSettings } from '@/settings/SettingsProvider'
 /**
  * Exports and downloads the full backup, then records when it happened.
  * `exportBackup` resolves to the state it exported once the download has
- * started, or to null when it did not run or failed.
+ * started, or to null when it did not run or failed. With `record: false` it
+ * writes nothing: the safety copy before a restore.
  */
-export function useBackupExport() {
+export function useBackupExport({ record = true }: { record?: boolean } = {}) {
   const { settings, recordExport } = useSettings()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -26,7 +27,7 @@ export function useBackupExport() {
       downloadFile(file, backupFilename(snapshot.exportedAt))
       // Only reached once the download has started, so a date that cannot be
       // stored is not an export failure.
-      await recordExport(snapshot.exportedAt).catch(() => {})
+      if (record) await recordExport(snapshot.exportedAt).catch(() => {})
       return snapshot.state
     } catch {
       setError("Couldn't export your backup. Try again.")

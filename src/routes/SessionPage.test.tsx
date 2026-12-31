@@ -583,6 +583,25 @@ describe('SessionPage', () => {
       expect(await screen.findByText('Workout summary')).toBeInTheDocument()
     })
 
+    it('a set that fails while Retry waits for it shows only its own card, and Finish is back once it is saved', async () => {
+      const { user, summary, visited } = await failFinish()
+      const write = gate()
+      const spy = vi.spyOn(sets, 'patchMany').mockImplementationOnce(() => write.opened)
+      const id = setIds()[0]
+      logReps(id, '9')
+      await waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
+      await user.click(screen.getByRole('button', { name: 'Retry finish' }))
+      await write.fail()
+
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/didn.t save/))
+      expect(await status()).toBe('in_progress')
+      await user.click(screen.getByRole('button', { name: 'Retry save' }))
+      await user.click(await screen.findByRole('button', { name: 'Finish workout' }))
+      expect(await screen.findByText('Workout summary')).toBeInTheDocument()
+      expect(visited).toEqual([summary])
+      expect((await db.sets.get(id))?.reps).toBe(9)
+    })
+
     describe('Discard confirmed while the retried Finish is pending', () => {
       /** Retry tapped with its commit parked. */
       async function parkRetry() {

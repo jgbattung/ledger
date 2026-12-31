@@ -20,6 +20,7 @@ import {
   type DraftExercise,
   type ExerciseTargets,
 } from '@/programs/model'
+import { TARGET_LIMITS } from '@/programs/limits'
 import { useSettings } from '@/settings/SettingsProvider'
 
 type ExerciseConfigSheetProps = {
@@ -34,13 +35,6 @@ type ExerciseConfigSheetProps = {
 
 type FieldKey = 'sets' | 'repMin' | 'repMax' | 'rir' | 'rest' | 'warmups'
 type Errors = Partial<Record<'sets' | 'reps' | 'rir' | 'rest' | 'warmups', string>>
-
-const MAX_SETS = 20
-const MAX_REPS = 100
-const MAX_RIR = 5
-const MIN_REST = 15
-const MAX_REST = 600
-const MAX_WARMUPS = 5
 
 const digitsOnly = (value: string) => value.replace(/\D/g, '')
 
@@ -171,17 +165,27 @@ function ConfigForm({
     const warmupsN = parse(warmups)
 
     const found: Errors = {}
-    if (outside(setsN, 1, MAX_SETS)) found.sets = `Enter 1 to ${MAX_SETS}.`
-    if (outside(minN, 1, MAX_REPS) || outside(maxN, 1, MAX_REPS)) {
-      found.reps = `Enter 1 to ${MAX_REPS}.`
+    const limits = TARGET_LIMITS
+    if (outside(setsN, limits.sets.min, limits.sets.max)) {
+      found.sets = `Enter ${limits.sets.min} to ${limits.sets.max}.`
+    }
+    if (
+      outside(minN, limits.reps.min, limits.reps.max) ||
+      outside(maxN, limits.reps.min, limits.reps.max)
+    ) {
+      found.reps = `Enter ${limits.reps.min} to ${limits.reps.max}.`
     } else if (minN !== undefined && maxN !== undefined && minN > maxN) {
       found.reps = "Min can't be more than max."
     }
-    if (outside(rirN, 0, MAX_RIR)) found.rir = `Enter 0 to ${MAX_RIR}.`
-    if (outside(restN, MIN_REST, MAX_REST)) {
-      found.rest = `Enter ${formatSeconds(MIN_REST)} to ${formatSeconds(MAX_REST)}.`
+    if (outside(rirN, limits.rir.min, limits.rir.max)) {
+      found.rir = `Enter ${limits.rir.min} to ${limits.rir.max}.`
     }
-    if (outside(warmupsN, 0, MAX_WARMUPS)) found.warmups = `Enter 0 to ${MAX_WARMUPS}.`
+    if (outside(restN, limits.rest.min, limits.rest.max)) {
+      found.rest = `Enter ${formatSeconds(limits.rest.min)} to ${formatSeconds(limits.rest.max)}.`
+    }
+    if (outside(warmupsN, limits.warmups.min, limits.warmups.max)) {
+      found.warmups = `Enter ${limits.warmups.min} to ${limits.warmups.max}.`
+    }
 
     setErrors(found)
     if (Object.keys(found).length > 0) {

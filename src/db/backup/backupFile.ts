@@ -1,5 +1,6 @@
 import { format } from 'date-fns'
 import { APP_NAME } from '@/config/app'
+import { tablesAreValid } from '@/db/backup/validateTables'
 import type { BackupSchema, BackupSnapshot } from '@/db/repos'
 import type { BaseRecord, Workout } from '@/db/types'
 
@@ -57,24 +58,46 @@ export function backupFilename(exportedAt: number): string {
   return `${APP_NAME.toLowerCase()}-backup-${format(exportedAt, 'yyyy-MM-dd')}.json`
 }
 
-/** Why a file cannot be restored. The message is the text the user sees. */
-export class BackupFileError extends Error {}
+/** Why a file cannot be restored. The screen owns the words for each kind. */
+export class BackupFileError extends Error {
+  readonly kind: 'foreign' | 'damaged' | 'newer'
 
-const NOT_A_BACKUP = `This file isn't a ${APP_NAME} backup.`
-const OTHER_VERSION = `This backup is from a different version of ${APP_NAME} and can't be restored.`
-const DAMAGED = "This backup is damaged and can't be restored."
+  constructor(kind: BackupFileError['kind']) {
+    super(`Backup file is ${kind}`)
+    this.kind = kind
+  }
+}
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const hasKeys = (value: object, ...keys: string[]) =>
+  Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+
+/**
+ * Checked before decoding, because decoding turns bad values into a good Blob:
+ * `atob(1234)` decodes and a missing type becomes an empty one.
+ */
+function isEncodedBlob(value: Record<string, unknown>): value is EncodedBlob {
+  const blob = value.$blob
+  return (
+    hasKeys(value, '$blob') &&
+    isObject(blob) &&
+    hasKeys(blob, 'type', 'base64') &&
+    typeof blob.type === 'string' &&
+    typeof blob.base64 === 'string'
+  )
+}
+
 function decodeRow(row: unknown): BaseRecord {
-  if (!isObject(row) || typeof row.id !== 'string') throw new BackupFileError(DAMAGED)
+  if (!isObject(row)) throw new BackupFileError('damaged')
   const entries = Object.entries(row).map(([key, value]) => {
     if (!isObject(value) || !('$blob' in value)) return [key, value]
+    if (!isEncodedBlob(value)) throw new BackupFileError('damaged')
     try {
-      return [key, decodeBlob(value as EncodedBlob)]
+      return [key, decodeBlob(value)]
     } catch {
-      throw new BackupFileError(DAMAGED)
+      throw new BackupFileError('damaged')
     }
   })
   return Object.fromEntries(entries) as BaseRecord
@@ -86,29 +109,29 @@ export function parseBackup(text: string, schema: BackupSchema): BackupSnapshot 
   try {
     file = JSON.parse(text)
   } catch {
-    throw new BackupFileError(NOT_A_BACKUP)
+    throw new BackupFileError('foreign')
   }
-  if (!isObject(file) || file.format !== BACKUP_FORMAT) throw new BackupFileError(NOT_A_BACKUP)
+  if (!isObject(file) || file.format !== BACKUP_FORMAT) throw new BackupFileError('foreign')
 
   const { schemaVersion, exportedAt, tables } = file
-  if (schemaVersion !== schema.schemaVersion) throw new BackupFileError(OTHER_VERSION)
-  if (typeof exportedAt !== 'number' || Number.isNaN(new Date(exportedAt).getTime())) {
-    throw new BackupFileError(DAMAGED)
+  if (schemaVersion !== schema.schemaVersion) {
+    const newer = typeof schemaVersion === 'number' && schemaVersion > schema.schemaVersion
+    throw new BackupFileError(newer ? 'newer' : 'damaged')
   }
-  if (!isObject(tables)) throw new BackupFileError(DAMAGED)
+  if (typeof exportedAt !== 'number' || Number.isNaN(new Date(exportedAt).getTime())) {
+    throw new BackupFileError('damaged')
+  }
+  if (!isObject(tables) || !Object.keys(tables).every((name) => schema.tableNames.includes(name))) {
+    throw new BackupFileError('damaged')
+  }
 
   const restored: BackupSnapshot['tables'] = {}
   for (const name of schema.tableNames) {
     const rows = tables[name]
-    if (!Array.isArray(rows)) throw new BackupFileError(DAMAGED)
+    if (!Array.isArray(rows)) throw new BackupFileError('damaged')
     restored[name] = rows.map(decodeRow)
   }
-
-  // The app reads `backup` and `sync` unguarded, so a row without them would crash it.
-  const [row, ...extra] = restored.settings as unknown as Record<string, unknown>[]
-  if (extra.length > 0 || row?.id !== 'settings' || !isObject(row.backup) || !isObject(row.sync)) {
-    throw new BackupFileError(DAMAGED)
-  }
+  if (!tablesAreValid(restored, schema.tableNames)) throw new BackupFileError('damaged')
 
   return { schemaVersion, exportedAt, tables: restored }
 }

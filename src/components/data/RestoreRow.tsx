@@ -4,6 +4,7 @@ import { format } from 'date-fns'
 import { ChevronRight } from 'lucide-react'
 import { ConfirmSheet } from '@/components/ui/confirm-sheet'
 import { FieldError } from '@/components/ui/field-error'
+import { APP_NAME } from '@/config/app'
 import { BackupFileError, backupCounts, parseBackup, type BackupCounts } from '@/db/backup/backupFile'
 import { dataTransfer, WorkoutInProgressError, type BackupSnapshot } from '@/db/repos'
 import { useInProgressWorkout } from '@/stores/useInProgressWorkout'
@@ -18,6 +19,12 @@ const COUNT_LABELS: [keyof BackupCounts, string][] = [
 ]
 
 const WORKOUT_IN_PROGRESS = 'Finish or discard your workout first'
+
+const REFUSALS: Record<BackupFileError['kind'], string> = {
+  foreign: `This file isn't a ${APP_NAME} backup.`,
+  damaged: 'This copy is damaged. Choose an older one or a backup file.',
+  newer: `A newer version of ${APP_NAME} created this backup.`,
+}
 
 /** Replaces all data with a backup file, after a preview (design-system 20). */
 export function RestoreRow() {
@@ -53,7 +60,7 @@ export function RestoreRow() {
       setPreview({ exportedAt: parsed.exportedAt, counts: backupCounts(parsed) })
       setSnapshot(parsed)
     } catch (cause) {
-      setError(cause instanceof BackupFileError ? cause.message : "Couldn't open that file. Try again.")
+      setError(cause instanceof BackupFileError ? REFUSALS[cause.kind] : "Couldn't open that file. Try again.")
       setOpening(false)
     }
   }

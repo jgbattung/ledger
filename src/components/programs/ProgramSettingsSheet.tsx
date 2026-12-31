@@ -16,6 +16,7 @@ import { SheetRow, SheetStepperRow } from '@/components/ui/sheet-row'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { TextFieldSheet } from '@/components/ui/text-field-sheet'
 import { programs } from '@/db/repos'
+import { TARGET_LIMITS } from '@/programs/limits'
 import { cycleProgress } from '@/programs/model'
 import type { ProgramDraft } from '@/programs/model'
 import { selectIsDirty, useProgramDraftStore } from '@/stores/programDraftStore'
@@ -148,7 +149,7 @@ export function ProgramSettingsSheet({
             label={settingsLabel}
             value={draft.targetCycleCount ?? 0}
             min={0}
-            max={52}
+            max={TARGET_LIMITS.cycles.max}
             step={1}
             formatValue={(value) => (value === 0 ? 'Off' : String(value))}
             decrementLabel={`Decrease number of ${nouns}`}

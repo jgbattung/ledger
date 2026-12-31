@@ -68,6 +68,8 @@ type SessionState = {
   error: string | null
   /** The failed edit that holds the writes behind it, or `null`. */
   saveIssue: { status: 'failed' | 'retrying'; edit: SaveEdit } | null
+  /** A finish whose commit failed; the workout is still in progress. Memory only. */
+  finishIssue: 'failed' | 'retrying' | null
   /** Exercises picked on the add picker, in pick order. Memory only. */
   addSelection: ExerciseRef[]
   addPosition: InsertPosition
@@ -113,10 +115,13 @@ type SessionState = {
   /** Unfreezes the workout clock. No-op unless paused. */
   resume: () => void
   /**
-   * `targetReached`: this finish completed the program's target cycle count.
-   * Rejects with UnsavedEditsError while an edit is not saved.
+   * Finishes the workout; calls made while one runs share it. `targetReached`:
+   * this finish completed the program's target cycle count. `null`: it did not
+   * close the workout, because there was none or it left the store first.
+   * Rejects with UnsavedEditsError while an edit is not saved, and when the
+   * commit fails, which sets `finishIssue`.
    */
-  finish: () => Promise<{ targetReached: boolean }>
+  finish: () => Promise<{ targetReached: boolean } | null>
   discard: () => Promise<void>
   reset: () => void
 }
@@ -159,7 +164,11 @@ const flushes = new Set<Promise<void>>()
 let failures: { entries: Entry[]; error: unknown }[] = []
 let failedEntry: Entry | null = null
 let retrying: Promise<boolean> | null = null
-let discarding: Promise<void> | null = null
+let finishRun: Promise<{ targetReached: boolean } | null> | null = null
+/** The finish commit or the discard, while one runs: no other write starts. */
+let closing: Promise<unknown> | null = null
+/** True while the finish commits: an edit accepted now would be lost on success. */
+let committing = false
 /** L/R and warm-up count changes waiting for new rows of their exercise to be saved. */
 const waitingChanges = new Set<Promise<void>>()
 /**
@@ -274,6 +283,7 @@ const initial = {
   hydratedWorkoutId: null,
   error: null,
   saveIssue: null,
+  finishIssue: null,
   addSelection: [],
   addPosition: { kind: 'end' },
 } satisfies Partial<SessionState>
@@ -288,7 +298,9 @@ function clearQueue() {
   failures = []
   failedEntry = null
   retrying = null
-  discarding = null
+  finishRun = null
+  closing = null
+  committing = false
   waitingChanges.clear()
   pendingResets.clear()
   for (const timer of noteTimers.values()) clearTimeout(timer)
@@ -413,7 +425,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       if (started !== generation) return
       judge()
       const head = list[0]
-      if (!head || discarding || halted()) break
+      if (!head || closing || halted()) break
       head.running += 1
       try {
         await write(head)
@@ -436,7 +448,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
   }
 
   const kick = () => {
-    if (loop || discarding || halted() || list.length === 0) return
+    if (loop || closing || halted() || list.length === 0) return
     const started = generation
     loop = Promise.resolve().then(() => drain(started))
   }
@@ -572,7 +584,13 @@ export const useSessionStore = create<SessionState>((set, get) => {
     set({
       ...(sameWorkout
         ? {}
-        : { addSelection: [], addPosition: { kind: 'end' } as InsertPosition, saveIssue: null, error: null }),
+        : {
+            addSelection: [],
+            addPosition: { kind: 'end' } as InsertPosition,
+            saveIssue: null,
+            finishIssue: null,
+            error: null,
+          }),
       workout: sameWorkout && state.workout ? state.workout : session.workout,
       exercises,
       previousByExercise: sameWorkout ? { ...state.previousByExercise, ...previous } : previous,
@@ -627,11 +645,11 @@ export const useSessionStore = create<SessionState>((set, get) => {
     await settled()
   }
 
-  /** `settled`, also waiting out a discard that may yet fail and keep everything. */
+  /** `settled`, also waiting out a finish or discard that may yet fail and keep everything. */
   const drained = async () => {
     await settled()
-    while (discarding) {
-      await discarding.catch(() => undefined)
+    while (closing) {
+      await closing.catch(() => undefined)
       await settled()
     }
   }
@@ -692,10 +710,11 @@ export const useSessionStore = create<SessionState>((set, get) => {
    * disk without an L/R change or removal it depends on; IndexedDB keeps
    * same-store transactions in creation order. Nothing starts during a discard:
    * the repo only changes the workout status, so a flush would write abandoned
-   * edits to a discarded workout.
+   * edits to a discarded workout. Nor during a finish commit, which starts only
+   * once nothing is outstanding.
    */
   const flushPending = () => {
-    if (discarding) return
+    if (closing) return
     queueNotes()
     const uncovered = list.filter((entry) => entry.kind !== 'action' && entry.running === 0)
     if (uncovered.some((entry) => entry.kind === 'set')) {
@@ -888,6 +907,53 @@ export const useSessionStore = create<SessionState>((set, get) => {
     return enqueue(edit, () => insertWarmups(edit, warmups), { warmups })
   }
 
+  const runFinish = async (): Promise<{ targetReached: boolean } | null> => {
+    const workout = get().workout
+    if (!workout) return null
+    const started = generation
+    if (get().finishIssue === 'failed') set({ finishIssue: 'retrying' })
+    for (;;) {
+      if (get().saveIssue) break
+      queueNotes()
+      await drained()
+      if (started !== generation) return null
+      if (get().saveIssue) break
+      if (waitingChanges.size > 0) await Promise.allSettled(waitingChanges)
+      else if (list.length === 0 && flushes.size === 0 && pendingNotes.size === 0) {
+        return commitFinish(workout.id)
+      }
+    }
+    // The save card takes over.
+    set({ finishIssue: null })
+    throw new UnsavedEditsError()
+  }
+
+  /**
+   * Call in the same step that finds nothing outstanding: no await comes before
+   * the writes are held and edits refused, so no input fits in between.
+   */
+  const commitFinish = async (workoutId: string) => {
+    const commit = workouts.finish(workoutId)
+    closing = commit
+    committing = true
+    set({ pad: null })
+    let result: { targetReached: boolean }
+    try {
+      result = await commit
+    } catch (error) {
+      closing = null
+      committing = false
+      set({ finishIssue: 'failed' })
+      kick()
+      throw error
+    }
+    clearQueue()
+    writeNoteJournal(null)
+    useRestTimerStore.getState().clear()
+    set({ ...initial, hydrated: true })
+    return result
+  }
+
   return {
     ...initial,
 
@@ -964,6 +1030,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     padKey(key) {
+      if (committing) return
       const pad = get().pad
       if (!pad) return
       const entry = applyPadKey(pad.entry, key)
@@ -1016,6 +1083,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     setRir(setId, rir, rirIsPlus) {
+      if (committing) return
       const found = findSet(setId)
       if (!found) return
       mapSets(setId, (row) => ({ ...row, rir, rirIsPlus }))
@@ -1023,6 +1091,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     toggleComplete(setId, unit) {
+      if (committing) return
       const found = findSet(setId)
       if (!found) return
       if (found.warmup) {
@@ -1058,6 +1127,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     toggleWarmup(setId, unit) {
+      if (committing) return
       const found = findSet(setId)
       if (!found || !found.warmup) return
       if (found.set.completedAt != null) {
@@ -1086,6 +1156,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     async setWarmupCount(workoutExerciseId, count, unit) {
+      if (committing) return
       if (get().saveIssue && !(await retrySave())) return
       let inserting: Promise<boolean> | undefined
       const change = () => {
@@ -1100,6 +1171,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     pause() {
+      if (committing) return
       const workout = get().workout
       if (!workout || workout.pausedAt != null) return
       const at = Date.now()
@@ -1110,6 +1182,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     resume() {
+      if (committing) return
       const workout = get().workout
       if (!workout || workout.pausedAt == null) return
       const at = Date.now()
@@ -1126,6 +1199,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     async addSet(workoutExerciseId) {
+      if (committing) return
       if (get().saveIssue && !(await retrySave())) return
       const add = () =>
         enqueue(
@@ -1160,6 +1234,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     setUnilateral(workoutExerciseId, on) {
+      if (committing) return
       // The new row must be in memory before a conversion is queued, or it would miss
       // it; a reset would overwrite the converted rows.
       const blocked = () => pendingResets.has(workoutExerciseId) || addQueued(workoutExerciseId)
@@ -1171,6 +1246,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     removeSet(setId) {
+      if (committing) return
       const found = findSet(setId)
       if (!found) return
       const workoutExerciseId = found.entry.exercise.id
@@ -1196,6 +1272,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     async swap(workoutExerciseId, newRef, mode) {
+      if (committing) return false
       if (pendingResets.has(workoutExerciseId)) return false
       const reset = mode === 'reset' ? { edit: null } : undefined
       if (reset) pendingResets.set(workoutExerciseId, reset)
@@ -1238,6 +1315,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     async addExercises(refs, position) {
+      if (committing) return false
       if (get().saveIssue && !(await retrySave())) return false
       const workoutId = get().workout?.id
       if (!workoutId) return false
@@ -1258,6 +1336,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     async removeExercise(workoutExerciseId) {
+      if (committing) return
       if (get().saveIssue && !(await retrySave())) return
       const exercises = get().exercises
       const index = exercises.findIndex((entry) => entry.exercise.id === workoutExerciseId)
@@ -1300,6 +1379,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     setExerciseNote(workoutExerciseId, notes) {
+      if (committing) return
       set((state) => ({
         exercises: state.exercises.map((entry) =>
           entry.exercise.id === workoutExerciseId
@@ -1311,6 +1391,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     setWorkoutNote(notes) {
+      if (committing) return
       set((state) => ({ workout: state.workout ? { ...state.workout, notes } : state.workout }))
       scheduleNote(WORKOUT_NOTE_KEY, notes)
     },
@@ -1319,41 +1400,32 @@ export const useSessionStore = create<SessionState>((set, get) => {
     flushPending,
     retrySave,
 
-    async finish() {
-      const workout = get().workout
-      if (!workout) return { targetReached: false }
-      const started = generation
-      if (get().saveIssue) throw new UnsavedEditsError()
-      for (;;) {
-        queueNotes()
-        await drained()
-        if (started !== generation) return { targetReached: false }
-        if (get().saveIssue) throw new UnsavedEditsError()
-        if (waitingChanges.size > 0) await Promise.allSettled(waitingChanges)
-        else if (list.length === 0 && flushes.size === 0 && pendingNotes.size === 0) break
-      }
-      // No await since the check above, so no input fits between it and the finish.
-      const result = await workouts.finish(workout.id)
-      clearQueue()
-      writeNoteJournal(null)
-      useRestTimerStore.getState().clear()
-      set({ ...initial, hydrated: true })
-      return result
+    finish() {
+      if (finishRun) return finishRun
+      const run: Promise<{ targetReached: boolean } | null> = runFinish().finally(() => {
+        if (finishRun === run) finishRun = null
+      })
+      finishRun = run
+      return run
     },
 
     async discard() {
       const workout = get().workout
       if (!workout) return
+      const started = generation
+      // A finish that is committing decides first.
+      while (closing) await closing.catch(() => undefined)
+      if (started !== generation) return
       // Holds the loop: the write in flight and any flush end, nothing new starts.
       const run = (async () => {
         await settled()
         await workouts.discard(workout.id)
       })()
-      discarding = run
+      closing = run
       try {
         await run
       } catch (error) {
-        discarding = null
+        closing = null
         kick()
         throw error
       }

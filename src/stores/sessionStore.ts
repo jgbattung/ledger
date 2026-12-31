@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { sets, workoutExercises, workouts } from '@/db/repos'
-import type { SetFields } from '@/db/repos/sets'
+import type { SetFields, WarmupFields } from '@/db/repos/sets'
 import { LastExerciseError, type InsertPosition, type SwapMode } from '@/db/repos/workoutExercises'
 import { refKey } from '@/exercises/listing'
 import type { ExerciseRef, Set as SetRecord, Unit, Workout, WorkoutExercise } from '@/db/types'
@@ -26,15 +26,33 @@ import { WARMUP_LAST_REST_SECONDS, WARMUP_MAX, warmupRamp } from '@/workouts/war
 /**
  * Live-workout session store (write-through). Actions update memory
  * synchronously so every key press shows instantly, then persist through the
- * repos in the background. Writes run through one queue so they land in the
- * order they were made. Dexie stays the source of truth: a failed write sets
- * `error` and reloads the session from it.
+ * repos in the background. Writes wait in one ordered list so they land in the
+ * order they were made. A failed write never reverts memory: the list halts
+ * with the edit still at its place, `saveIssue` names it and `retrySave` writes
+ * everything outstanding. The exceptions are adding and swapping exercises,
+ * which roll back whole and are dropped so the picker can try again.
  */
 
 /** `sets` are the working sets; `warmups` are kept apart so no working-set rule sees them. */
 export type SessionExercise = { exercise: WorkoutExercise; sets: SetRecord[]; warmups: SetRecord[] }
 
 export type PadState = { setId: string; entry: PadEntry }
+
+/** Names an unsaved edit for the recovery alert. */
+export type SaveEdit = {
+  label: string
+  workoutExerciseId: string | null
+  /** Taken when the edit is made, so an exercise that has left the workout is still named. */
+  exerciseRef?: ExerciseRef
+}
+
+/** Thrown by `finish` while an edit is not saved. */
+export class UnsavedEditsError extends Error {
+  constructor() {
+    super('Some edits are not saved yet')
+    this.name = 'UnsavedEditsError'
+  }
+}
 
 type SessionState = {
   workout: Workout | null
@@ -48,6 +66,8 @@ type SessionState = {
   hydrated: boolean
   hydratedWorkoutId: string | null
   error: string | null
+  /** The failed edit that holds the writes behind it, or `null`. */
+  saveIssue: { status: 'failed' | 'retrying'; edit: SaveEdit } | null
   /** Exercises picked on the add picker, in pick order. Memory only. */
   addSelection: ExerciseRef[]
   addPosition: InsertPosition
@@ -72,7 +92,8 @@ type SessionState = {
   setUnilateral: (workoutExerciseId: string, on: boolean) => void
   removeSet: (setId: string) => void
   setSwipeOpen: (setId: string | null) => void
-  swap: (workoutExerciseId: string, newRef: ExerciseRef, mode: SwapMode) => Promise<void>
+  /** Resolves true when the exercise was swapped. */
+  swap: (workoutExerciseId: string, newRef: ExerciseRef, mode: SwapMode) => Promise<boolean>
   toggleAddPick: (ref: ExerciseRef) => void
   clearAddPicks: () => void
   setAddPosition: (position: InsertPosition) => void
@@ -83,13 +104,18 @@ type SessionState = {
   setExerciseNote: (workoutExerciseId: string, notes: string) => void
   setWorkoutNote: (notes: string) => void
   flushNotes: () => Promise<void>
+  /** Writes everything outstanding. True when nothing is failed, queued, running or in the note debounce. */
+  retrySave: () => Promise<boolean>
   /** Starts every pending write right now (pagehide / tab hidden). Does not wait. */
   flushPending: () => void
   /** Freezes the workout clock. No-op when there is no workout or it is already paused. */
   pause: () => void
   /** Unfreezes the workout clock. No-op unless paused. */
   resume: () => void
-  /** `targetReached`: this finish completed the program's target cycle count. */
+  /**
+   * `targetReached`: this finish completed the program's target cycle count.
+   * Rejects with UnsavedEditsError while an edit is not saved.
+   */
   finish: () => Promise<{ targetReached: boolean }>
   discard: () => Promise<void>
   reset: () => void
@@ -97,9 +123,53 @@ type SessionState = {
 
 const NOTE_DEBOUNCE_MS = 400
 
-let queue: Promise<unknown> = Promise.resolve()
+/** `edit` is the first edit of the entry that changed the set. */
+type SetChange = { workoutExerciseId: string; edit: SaveEdit; fields: SetFields }
+
+/** The warm-ups of one count increase that are not stored yet, in order. */
+type PendingWarmups = { workoutExerciseId: string; rows: WarmupFields[] }
+
+/** One unsaved write. `running` counts the writes in progress that include it. */
+type Entry = { edit: SaveEdit; running: number } & (
+  | { kind: 'set'; changes: Map<string, SetChange> }
+  | { kind: 'note'; workoutId: string; key: string; text: string }
+  | {
+      kind: 'action'
+      run: () => Promise<unknown>
+      /** Rolls back whole, so it is dropped on failure instead of held. */
+      once: boolean
+      /** Set on an Add set: an L/R change of that exercise waits for it. */
+      addFor?: string
+      /** Set on a warm-up count increase: another count change waits for it. */
+      warmups?: PendingWarmups
+      settle: (saved: boolean) => void
+    }
+)
+type SetEntry = Extract<Entry, { kind: 'set' }>
+type NoteEntry = Extract<Entry, { kind: 'note' }>
+type ActionEntry = Extract<Entry, { kind: 'action' }>
+
+/** Unsaved writes, in the order they were made. */
+let list: Entry[] = []
+/** The drain loop, while one runs. */
+let loop: Promise<void> | null = null
+/** Background writes that have not ended. */
+const flushes = new Set<Promise<void>>()
+/** Failed writes, judged once no write is running: another one may have saved them. */
+let failures: { entries: Entry[]; error: unknown }[] = []
+let failedEntry: Entry | null = null
+let retrying: Promise<boolean> | null = null
+let discarding: Promise<void> | null = null
+/** L/R and warm-up count changes waiting for new rows of their exercise to be saved. */
+const waitingChanges = new Set<Promise<void>>()
+/**
+ * Exercises with a Reset targets swap that has not settled. `edit` is the last
+ * edit of a working set made meanwhile, `null` with none.
+ */
+const pendingResets = new Map<string, { edit: SaveEdit | null }>()
+/** Bumped on every clear, so a write that ends later changes nothing. */
+let generation = 0
 let inflightHydrate: Promise<void> | null = null
-const pendingPatches = new Map<string, SetFields>()
 const noteTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const pendingNotes = new Map<string, string>()
 
@@ -137,11 +207,60 @@ function journalNote(workoutId: string, key: string, value: string) {
   writeNoteJournal({ workoutId, notes: { ...notes, [key]: value } })
 }
 
-function unjournalNote(key: string, value: string) {
+function unjournalNote(key: string) {
   const current = readNoteJournal()
-  if (!current || current.notes[key] !== value) return
+  if (!current || !(key in current.notes)) return
   const { [key]: _done, ...rest } = current.notes
   writeNoteJournal({ workoutId: current.workoutId, notes: rest })
+}
+
+/** A saved note leaves the journal only when no later edit of it is unsaved. */
+function unjournalSavedNote(key: string) {
+  if (pendingNotes.has(key)) return
+  if (list.some((entry) => entry.kind === 'note' && entry.key === key)) return
+  unjournalNote(key)
+}
+
+/** Every field a set edit can write; an absent one removes it from the row. */
+const loggedFields = ({
+  weight,
+  reps,
+  partialReps,
+  unilateral,
+  rir,
+  rirIsPlus,
+  completedAt,
+}: SetRecord): SetFields => ({
+  weight,
+  reps,
+  partialReps,
+  unilateral,
+  rir,
+  rirIsPlus,
+  completedAt,
+})
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Could not save')
+
+const writeNoteText = (entry: NoteEntry) =>
+  entry.key === WORKOUT_NOTE_KEY
+    ? workouts.setNotes(entry.workoutId, entry.text)
+    : workoutExercises.setNotes(entry.key, entry.text)
+
+function take(saved: Entry[]) {
+  list = list.filter((entry) => !saved.includes(entry))
+}
+
+async function flushesDone() {
+  while (flushes.size > 0) await Promise.allSettled(flushes)
+}
+
+/** Resolves when the loop is idle or halted and no flush is running. */
+async function settled() {
+  while (loop || flushes.size > 0) {
+    await loop
+    await flushesDone()
+  }
 }
 
 const initial = {
@@ -154,15 +273,27 @@ const initial = {
   hydrated: false,
   hydratedWorkoutId: null,
   error: null,
+  saveIssue: null,
   addSelection: [],
   addPosition: { kind: 'end' },
 } satisfies Partial<SessionState>
 
-function clearNoteState() {
+/** Forgets every unsaved edit. The note journal is left to the caller. */
+function clearQueue() {
+  generation += 1
+  for (const entry of list) if (entry.kind === 'action') entry.settle(false)
+  list = []
+  loop = null
+  flushes.clear()
+  failures = []
+  failedEntry = null
+  retrying = null
+  discarding = null
+  waitingChanges.clear()
+  pendingResets.clear()
   for (const timer of noteTimers.values()) clearTimeout(timer)
   noteTimers.clear()
   pendingNotes.clear()
-  pendingPatches.clear()
 }
 
 export const useSessionStore = create<SessionState>((set, get) => {
@@ -188,11 +319,33 @@ export const useSessionStore = create<SessionState>((set, get) => {
     return undefined
   }
 
-  /** Re-ramps the exercise warm-ups (same ids) from the given set 1 weight, in memory and in Dexie. */
-  const reramp = (workoutExerciseId: string, firstWeightKg: number, unit: Unit, count?: number) => {
+  /** The warm-ups of an exercise still to be inserted, if any. */
+  const pendingWarmups = (workoutExerciseId: string) => {
+    for (const item of list) {
+      if (item.kind !== 'action' || !item.warmups) continue
+      const { warmups } = item
+      if (warmups.workoutExerciseId === workoutExerciseId && warmups.rows.length > 0) return warmups
+    }
+    return undefined
+  }
+
+  /**
+   * Re-ramps the exercise warm-ups (same ids) from the given set 1 weight, in
+   * memory; returns the changes to save. Rows still to be inserted count towards
+   * the ramp and take their new values on the queued insert.
+   */
+  const reramp = (
+    workoutExerciseId: string,
+    firstWeightKg: number,
+    unit: Unit,
+    count?: number,
+  ): Array<[string, SetFields]> => {
     const entry = get().exercises.find((candidate) => candidate.exercise.id === workoutExerciseId)
-    if (!entry || entry.warmups.length === 0) return
-    const ramp = warmupRamp(firstWeightKg, count ?? entry.warmups.length, unit)
+    const pending = pendingWarmups(workoutExerciseId)
+    const total = count ?? (entry?.warmups.length ?? 0) + (pending?.rows.length ?? 0)
+    if (!entry || (entry.warmups.length === 0 && !pending)) return []
+    const ramp = warmupRamp(firstWeightKg, total, unit)
+    if (pending) pending.rows = ramp.slice(entry.warmups.length)
     const byId = new Map(entry.warmups.map((row, i) => [row.id, ramp[i]]))
     set((state) => ({
       exercises: state.exercises.map((item) =>
@@ -201,45 +354,161 @@ export const useSessionStore = create<SessionState>((set, get) => {
           : item,
       ),
     }))
-    for (const [id, step] of byId) schedulePatch(id, { weight: step.weight, reps: step.reps })
+    return [...byId].map(([id, step]) => [id, { weight: step.weight, reps: step.reps }])
   }
 
-  /** Runs a persistence task after every earlier one; failures reload from Dexie. */
-  const enqueue = (task: () => Promise<unknown>): Promise<void> => {
-    const run = queue.then(task).then(
-      () => undefined,
-      async (error: unknown) => {
-        set({ error: error instanceof Error ? error.message : 'Could not save' })
-        await refresh()
-      },
+  const halted = () => get().saveIssue?.status === 'failed'
+
+  /** Names an edit of one exercise; call it while the exercise is still in memory. */
+  const exerciseEdit = (label: string, workoutExerciseId: string): SaveEdit => ({
+    label,
+    workoutExerciseId,
+    exerciseRef: get().exercises.find((entry) => entry.exercise.id === workoutExerciseId)?.exercise
+      .exerciseRef,
+  })
+
+  /** Stops at the failed entry: waiting callers give up and writes that are not held are dropped. */
+  const halt = (failed: Entry, error: unknown) => {
+    failedEntry = failed
+    set({ saveIssue: { status: 'failed', edit: failed.edit }, error: messageOf(error) })
+    const actions = list.filter((entry): entry is ActionEntry => entry.kind === 'action')
+    list = list.filter((entry) => !(entry.kind === 'action' && entry.once))
+    for (const action of actions) action.settle(false)
+  }
+
+  /** Call only when no write is running: decides what the ended writes mean. */
+  const judge = () => {
+    if (flushes.size > 0) return
+    const unsaved = failures.flatMap(({ entries, error }) =>
+      entries.filter((entry) => list.includes(entry)).map((entry) => ({ entry, error })),
     )
-    queue = run
-    return run
-  }
-
-  // Invariant: Dexie writes for sets are always derived from in-memory rows, never re-derived from Dexie.
-  const takePending = (include: (setId: string) => boolean = () => true) => {
-    const entries: Array<[string, SetFields]> = []
-    for (const [setId, patch] of [...pendingPatches.entries()]) {
-      if (!include(setId)) continue
-      pendingPatches.delete(setId)
-      entries.push([setId, patch])
+    failures = []
+    if (unsaved.length > 0) {
+      const first = unsaved.reduce((a, b) => (list.indexOf(b.entry) < list.indexOf(a.entry) ? b : a))
+      halt(first.entry, first.error)
+      return
     }
-    return entries
+    // A flush saved the failed edit while nothing was retrying.
+    if (!halted() || !failedEntry || list.includes(failedEntry)) return
+    failedEntry = list[0] ?? null
+    set(
+      failedEntry
+        ? { saveIssue: { status: 'failed', edit: failedEntry.edit } }
+        : { saveIssue: null, error: null },
+    )
   }
 
-  const schedulePatch = (setId: string, fields: SetFields) => {
-    // Shallow merge by field: a `unilateral` in `fields` replaces the earlier object whole.
-    pendingPatches.set(setId, { ...pendingPatches.get(setId), ...fields })
-    void enqueue(async () => {
-      // Empty when a flush or an L/R toggle task already wrote this entry.
-      await sets.patchMany(takePending((id) => id === setId))
+  const write = async (entry: Entry) => {
+    if (entry.kind === 'action') await entry.run()
+    else if (entry.kind === 'note') await writeNoteText(entry)
+    else if (entry.changes.size > 0) {
+      await sets.patchMany([...entry.changes].map(([id, change]) => [id, change.fields]))
+    }
+  }
+
+  /** Writes the head of the list, one at a time, until the list is empty or a write is held. */
+  async function drain(started: number) {
+    for (;;) {
+      await flushesDone()
+      if (started !== generation) return
+      judge()
+      const head = list[0]
+      if (!head || discarding || halted()) break
+      head.running += 1
+      try {
+        await write(head)
+        if (started !== generation) return
+        take([head])
+        if (head.kind === 'action') head.settle(true)
+        if (head.kind === 'note') unjournalSavedNote(head.key)
+      } catch (error) {
+        if (started !== generation) return
+        if (head.kind === 'action' && head.once) {
+          take([head])
+          set({ error: messageOf(error) })
+          head.settle(false)
+        } else failures.push({ entries: [head], error })
+      } finally {
+        head.running -= 1
+      }
+    }
+    loop = null
+  }
+
+  const kick = () => {
+    if (loop || discarding || halted() || list.length === 0) return
+    const started = generation
+    loop = Promise.resolve().then(() => drain(started))
+  }
+
+  /** Queues a repo call. Resolves with the result of its first attempt. */
+  const enqueue = (
+    edit: SaveEdit,
+    run: () => Promise<unknown>,
+    options: { once?: boolean; addFor?: string; warmups?: PendingWarmups } = {},
+  ): Promise<boolean> =>
+    new Promise((settle) => {
+      const { once = false, addFor, warmups } = options
+      if (!(halted() && once)) {
+        list.push({ kind: 'action', edit, running: 0, run, once, addFor, warmups, settle })
+      }
+      if (halted()) settle(false)
+      else kick()
     })
+
+  /**
+   * Queues what one tap changes in sets. It merges into the last entry while no
+   * write includes that one; a removal always starts its own, so it is named.
+   */
+  const queueSets = (
+    edit: SaveEdit,
+    workoutExerciseId: string,
+    changes: Array<[string, SetFields]>,
+    removal = false,
+  ) => {
+    const reset = removal ? undefined : pendingResets.get(workoutExerciseId)
+    if (reset) {
+      // The reset may overwrite this edit: queue every working set whole, so it
+      // is valid whatever the reset wrote.
+      const working =
+        get().exercises.find((item) => item.exercise.id === workoutExerciseId)?.sets ?? []
+      if (changes.some(([id]) => working.some((row) => row.id === id))) {
+        reset.edit = edit
+        changes = [
+          ...changes,
+          ...working.map((row): [string, SetFields] => [row.id, loggedFields(row)]),
+        ]
+      }
+    }
+    const last = list[list.length - 1]
+    let entry: SetEntry
+    if (!removal && last?.kind === 'set' && last.running === 0) entry = last
+    else {
+      entry = { kind: 'set', edit, running: 0, changes: new Map() }
+      list.push(entry)
+    }
+    for (const [id, fields] of changes) {
+      const queued = entry.changes.get(id)
+      entry.changes.set(id, {
+        workoutExerciseId,
+        edit: queued?.edit ?? edit,
+        fields: { ...queued?.fields, ...fields },
+      })
+    }
+    kick()
   }
 
-  /** Completion write that no-ops once its set has left the session (e.g. removed while queued). */
-  const writeCompleted = (setId: string, completed: boolean) =>
-    void enqueue(() => (findSet(setId) ? sets.setCompleted(setId, completed) : Promise.resolve()))
+  const setEdit = (found: NonNullable<ReturnType<typeof findSet>>): SaveEdit => {
+    const rows = found.warmup ? found.entry.warmups : found.entry.sets
+    const number = rows.findIndex((row) => row.id === found.set.id) + 1
+    return exerciseEdit(`${found.warmup ? 'Warm-up' : 'Set'} ${number}`, found.entry.exercise.id)
+  }
+
+  /** Queues a check (`completedAt`) or an uncheck (`undefined`) of a set. */
+  const queueCompleted = (
+    found: NonNullable<ReturnType<typeof findSet>>,
+    completedAt: number | undefined,
+  ) => queueSets(setEdit(found), found.entry.exercise.id, [[found.set.id, { completedAt }]])
 
   async function loadPrevious(entries: SessionExercise[], workoutId: string) {
     const previous: Record<string, SetRecord[]> = {}
@@ -261,42 +530,85 @@ export const useSessionStore = create<SessionState>((set, get) => {
     }
   }
 
-  /** Re-reads the in-progress workout from Dexie, keeping focus where possible. */
-  async function refresh() {
+  /**
+   * Re-reads the in-progress workout from Dexie, keeping focus where possible.
+   * For the workout already in memory, the list on screen says which exercises it
+   * holds and in what order, and their rows and notes win: they may be ahead of
+   * the disk. Only the exercises in `added` are new from disk. Returns false,
+   * changing nothing, when the workout was finished, discarded or replaced while
+   * an add was being read.
+   */
+  async function refresh(changed?: { added: string[] }) {
+    const started = generation
     const workout = await workouts.getInProgress()
-    if (!workout) {
+    const session = workout && (await workouts.loadSession(workout.id))
+    const previous = session ? await loadPrevious(session.exercises, session.workout.id) : {}
+    if (changed && started !== generation) return false
+    if (!workout || !session) {
+      clearQueue()
       set({ ...initial, hydrated: true })
-      return
+      return true
     }
-    const session = await workouts.loadSession(workout.id)
-    if (!session) {
-      set({ ...initial, hydrated: true })
-      return
+    const state = get()
+    const sameWorkout = state.hydratedWorkoutId === workout.id
+    if (!sameWorkout) clearQueue()
+    let exercises = session.exercises
+    if (sameWorkout) {
+      const merged = [...state.exercises]
+      const position = (id: string) => merged.findIndex((entry) => entry.exercise.id === id)
+      session.exercises.forEach((stored, index) => {
+        const id = stored.exercise.id
+        if (!changed?.added.includes(id) || position(id) >= 0) return
+        const before = session.exercises
+          .slice(0, index)
+          .findLast((entry) => position(entry.exercise.id) >= 0)
+        merged.splice(before ? position(before.exercise.id) + 1 : 0, 0, stored)
+      })
+      exercises = merged.map((entry, orderIndex) => ({
+        ...entry,
+        exercise: { ...entry.exercise, orderIndex },
+      }))
     }
-    const previousByExercise = await loadPrevious(session.exercises, workout.id)
-    const focused = get().focusedExerciseId
-    const sameWorkout = get().hydratedWorkoutId === workout.id
     set({
-      ...(sameWorkout ? {} : { addSelection: [], addPosition: { kind: 'end' } as InsertPosition }),
-      workout: session.workout,
-      exercises: session.exercises,
-      previousByExercise,
-      focusedExerciseId: session.exercises.some((entry) => entry.exercise.id === focused)
-        ? focused
-        : (session.exercises[0]?.exercise.id ?? null),
+      ...(sameWorkout
+        ? {}
+        : { addSelection: [], addPosition: { kind: 'end' } as InsertPosition, saveIssue: null, error: null }),
+      workout: sameWorkout && state.workout ? state.workout : session.workout,
+      exercises,
+      previousByExercise: sameWorkout ? { ...state.previousByExercise, ...previous } : previous,
+      focusedExerciseId: exercises.some((entry) => entry.exercise.id === state.focusedExerciseId)
+        ? state.focusedExerciseId
+        : (exercises[0]?.exercise.id ?? null),
       hydrated: true,
       hydratedWorkoutId: workout.id,
       pad: null,
       openSwipeSetId: null,
     })
+    return true
   }
 
-  const writeNote = (key: string, notes: string) => {
-    void enqueue(() =>
-      key === WORKOUT_NOTE_KEY ? workouts.setNotes(get().workout!.id, notes) : workoutExercises.setNotes(key, notes),
-    ).then(() => {
-      if (!pendingNotes.has(key)) unjournalNote(key, notes)
-    })
+  /** Moves a debounced note into the list, so no timer write follows. */
+  const queueNote = (key: string) => {
+    clearTimeout(noteTimers.get(key))
+    noteTimers.delete(key)
+    const text = pendingNotes.get(key)
+    pendingNotes.delete(key)
+    const workoutId = get().workout?.id
+    if (text === undefined || !workoutId) return
+    const last = list[list.length - 1]
+    if (last?.kind === 'note' && last.key === key && last.running === 0) last.text = text
+    else {
+      const edit: SaveEdit =
+        key === WORKOUT_NOTE_KEY
+          ? { label: 'Workout note', workoutExerciseId: null }
+          : exerciseEdit('Exercise note', key)
+      list.push({ kind: 'note', edit, running: 0, workoutId, key, text })
+    }
+    kick()
+  }
+
+  const queueNotes = () => {
+    for (const key of [...pendingNotes.keys()]) queueNote(key)
   }
 
   const scheduleNote = (key: string, notes: string) => {
@@ -306,45 +618,274 @@ export const useSessionStore = create<SessionState>((set, get) => {
     clearTimeout(noteTimers.get(key))
     noteTimers.set(
       key,
-      setTimeout(() => {
-        noteTimers.delete(key)
-        const value = pendingNotes.get(key)
-        pendingNotes.delete(key)
-        if (value !== undefined) writeNote(key, value)
-      }, NOTE_DEBOUNCE_MS),
+      setTimeout(() => queueNote(key), NOTE_DEBOUNCE_MS),
     )
   }
 
   const flushNotes = async () => {
-    for (const [key, value] of [...pendingNotes.entries()]) {
-      clearTimeout(noteTimers.get(key))
-      noteTimers.delete(key)
-      pendingNotes.delete(key)
-      writeNote(key, value)
+    queueNotes()
+    await settled()
+  }
+
+  /** `settled`, also waiting out a discard that may yet fail and keep everything. */
+  const drained = async () => {
+    await settled()
+    while (discarding) {
+      await discarding.catch(() => undefined)
+      await settled()
     }
-    await queue
+  }
+
+  const runRetry = async (): Promise<boolean> => {
+    const started = generation
+    const issue = get().saveIssue
+    if (issue) set({ saveIssue: { status: 'retrying', edit: issue.edit } })
+    for (;;) {
+      queueNotes()
+      kick()
+      await drained()
+      if (started !== generation || halted()) return false
+      // Success is reported in the same step that finds nothing left.
+      if (list.length === 0 && flushes.size === 0 && pendingNotes.size === 0) {
+        set({ saveIssue: null, error: null })
+        return true
+      }
+    }
+  }
+
+  const retrySave = () => {
+    if (retrying) return retrying
+    const run: Promise<boolean> = runRetry().finally(() => {
+      if (retrying === run) retrying = null
+    })
+    retrying = run
+    return run
+  }
+
+  /** Follows a background write: its entries leave the list only if it succeeds. */
+  const track = (entries: Entry[], writing: Promise<void>, saved: () => void = () => {}) => {
+    const started = generation
+    for (const entry of entries) entry.running += 1
+    const tracked: Promise<void> = writing
+      .then(
+        () => {
+          if (started !== generation) return
+          take(entries)
+          saved()
+        },
+        (error: unknown) => {
+          if (started === generation) failures.push({ entries, error })
+        },
+      )
+      .then(() => {
+        for (const entry of entries) entry.running -= 1
+        flushes.delete(tracked)
+        if (started === generation && !loop) judge()
+      })
+    flushes.add(tracked)
   }
 
   /**
-   * The page may be gone in milliseconds: hand pending set patches and
-   * debounced notes to IndexedDB immediately instead of waiting for the queue
-   * or the 400ms debounce. Coalesced patches taken here make their queued
-   * tasks no-ops; IndexedDB keeps same-store transactions in creation order.
+   * The page may be gone in milliseconds: hand every edit that no running write
+   * includes to IndexedDB immediately instead of waiting for the list or the
+   * 400ms debounce. All unsaved set edits go in one transaction, so none reaches
+   * disk without an L/R change or removal it depends on; IndexedDB keeps
+   * same-store transactions in creation order. Nothing starts during a discard:
+   * the repo only changes the workout status, so a flush would write abandoned
+   * edits to a discarded workout.
    */
   const flushPending = () => {
-    const entries = takePending()
-    if (entries.length > 0) void sets.patchMany(entries).catch(() => {})
-    for (const [key, value] of [...pendingNotes.entries()]) {
-      clearTimeout(noteTimers.get(key))
-      noteTimers.delete(key)
-      pendingNotes.delete(key)
-      const workout = get().workout
-      if (key === WORKOUT_NOTE_KEY) {
-        if (workout) void workouts.setNotes(workout.id, value).catch(() => {})
-      } else {
-        void workoutExercises.setNotes(key, value).catch(() => {})
+    if (discarding) return
+    queueNotes()
+    const uncovered = list.filter((entry) => entry.kind !== 'action' && entry.running === 0)
+    if (uncovered.some((entry) => entry.kind === 'set')) {
+      const setEntries = list.filter((entry): entry is SetEntry => entry.kind === 'set')
+      const folded = new Map<string, SetFields>()
+      for (const entry of setEntries) {
+        for (const [id, { fields }] of entry.changes) {
+          const merged = { ...folded.get(id), ...fields }
+          folded.set(id, merged.deletedAt != null ? { deletedAt: merged.deletedAt } : merged)
+        }
+      }
+      track(setEntries, sets.patchMany([...folded]))
+    }
+    const keys = new Set(uncovered.flatMap((entry) => (entry.kind === 'note' ? [entry.key] : [])))
+    for (const key of keys) {
+      const notes = list.filter(
+        (entry): entry is NoteEntry => entry.kind === 'note' && entry.key === key,
+      )
+      track(notes, writeNoteText(notes[notes.length - 1]), () => unjournalSavedNote(key))
+    }
+  }
+
+  const addQueued = (workoutExerciseId: string) =>
+    list.some((entry) => entry.kind === 'action' && entry.addFor === workoutExerciseId)
+
+  /** Converts every set of the exercise and queues them as one edit. */
+  const convertUnilateral = (workoutExerciseId: string, on: boolean) => {
+    const target = get().exercises.find((entry) => entry.exercise.id === workoutExerciseId)
+    if (!target) return
+    const convert = (row: SetRecord) =>
+      (row.unilateral != null) === on ? row : on ? toUnilateral(row) : fromUnilateral(row)
+    const changes: Array<[string, SetFields]> = []
+    for (const row of target.sets) {
+      const next = convert(row)
+      if (next === row) continue
+      const { weight, reps, partialReps, unilateral } = next
+      changes.push([row.id, { weight, reps, partialReps, unilateral }])
+    }
+    set((state) => ({
+      exercises: state.exercises.map((entry) =>
+        entry.exercise.id === workoutExerciseId
+          ? {
+              ...entry,
+              sets: entry.sets.map(convert),
+            }
+          : entry,
+      ),
+      pad: state.pad && target.sets.some((row) => row.id === state.pad?.setId) ? null : state.pad,
+      openSwipeSetId: null,
+    }))
+    if (changes.length > 0) {
+      queueSets(exerciseEdit('L/R change', workoutExerciseId), workoutExerciseId, changes)
+    }
+  }
+
+  /**
+   * Puts a stored swap on screen. Notes and order stay as in memory, and a Keep
+   * swap writes no sets, so those stay too. A reset brings its own rows, unless
+   * a working set was edited meanwhile: then the sets on screen are saved again.
+   */
+  const applySwap = (swapped: SessionExercise, previous: SetRecord[], mode: SwapMode) => {
+    const id = swapped.exercise.id
+    const kept = get().exercises.find((entry) => entry.exercise.id === id)
+    if (!kept) return
+    const reset = mode === 'reset' ? pendingResets.get(id) : undefined
+    const next: SessionExercise = {
+      exercise: {
+        ...swapped.exercise,
+        notes: kept.exercise.notes,
+        orderIndex: kept.exercise.orderIndex,
+      },
+      sets:
+        !reset || reset.edit
+          ? kept.sets
+          : swapped.sets.filter((row) => kept.sets.some((shown) => shown.id === row.id)),
+      warmups: reset ? swapped.warmups : kept.warmups,
+    }
+    set((state) => ({
+      exercises: state.exercises.map((entry) => (entry.exercise.id === id ? next : entry)),
+      previousByExercise: { ...state.previousByExercise, [id]: previous },
+      pad: null,
+      openSwipeSetId: null,
+    }))
+    // A flush may have saved the edit before the reset overwrote it.
+    if (reset?.edit && kept.sets.length > 0) {
+      queueSets(
+        reset.edit,
+        id,
+        kept.sets.map((row): [string, SetFields] => [row.id, loggedFields(row)]),
+      )
+    }
+  }
+
+  /**
+   * Makes a change once the queued rows it depends on are saved, retrying them
+   * if they failed. It is dropped when an edit is still unsaved after the wait.
+   */
+  const afterQueued = (blocked: () => boolean, change: () => void) => {
+    const run = async () => {
+      const started = generation
+      do {
+        if (get().saveIssue) await retrySave()
+        else await drained()
+        if (started !== generation || get().saveIssue) return
+      } while (blocked())
+      change()
+    }
+    const waiting: Promise<void> = run().finally(() => {
+      waitingChanges.delete(waiting)
+    })
+    waitingChanges.add(waiting)
+    return waiting
+  }
+
+  /**
+   * Stores the rows of a warm-up count increase one by one, taking each off as
+   * it lands, so a retry creates only what is still missing.
+   */
+  const insertWarmups = async (edit: SaveEdit, pending: PendingWarmups) => {
+    const started = generation
+    const id = pending.workoutExerciseId
+    while (pending.rows.length > 0) {
+      if (!get().exercises.some((entry) => entry.exercise.id === id)) return
+      const fields = pending.rows[0]
+      const created = await sets.addWarmup(id, fields)
+      if (started !== generation) return
+      // A new set 1 weight may have re-ramped this row while it was being stored.
+      const latest = pending.rows[0]
+      pending.rows = pending.rows.slice(1)
+      set((state) => ({
+        exercises: state.exercises.map((item) =>
+          item.exercise.id === id
+            ? { ...item, warmups: [...item.warmups, { ...created, ...latest }] }
+            : item,
+        ),
+      }))
+      if (latest !== fields) {
+        queueSets(edit, id, [[created.id, { weight: latest.weight, reps: latest.reps }]])
       }
     }
+  }
+
+  /**
+   * One warm-up count tap, decided once: existing rows are re-ramped or removed
+   * right away, and the values of the new rows are fixed before they are queued.
+   */
+  const changeWarmupCount = (workoutExerciseId: string, count: number, unit: Unit) => {
+    const entry = get().exercises.find((item) => item.exercise.id === workoutExerciseId)
+    if (!entry) return
+    const target = Math.min(WARMUP_MAX, Math.max(0, Math.round(count)))
+    const current = entry.warmups
+    if (target === current.length) return
+    const edit = exerciseEdit('Warm-ups', workoutExerciseId)
+    const noneChecked = current.every((row) => row.completedAt == null)
+    const firstWeight = entry.sets[0]?.weight ?? 0
+
+    if (target < current.length) {
+      const removable = current.filter((row) => row.completedAt == null).reverse()
+      const doomed = removable.slice(0, current.length - target)
+      const doomedIds = new Set(doomed.map((row) => row.id))
+      set((state) => ({
+        exercises: state.exercises.map((item) =>
+          item.exercise.id === workoutExerciseId
+            ? { ...item, warmups: item.warmups.filter((row) => !doomedIds.has(row.id)) }
+            : item,
+        ),
+        pad: state.pad && doomedIds.has(state.pad.setId) ? null : state.pad,
+        openSwipeSetId: null,
+      }))
+      const deletedAt = Date.now()
+      const changes: Array<[string, SetFields]> = doomed.map((row) => [row.id, { deletedAt }])
+      if (noneChecked) changes.push(...reramp(workoutExerciseId, firstWeight, unit))
+      if (changes.length > 0) queueSets(edit, workoutExerciseId, changes, true)
+      return
+    }
+
+    // Increase: none checked re-ramps everything, else new rows copy the last warm-up.
+    const ramp = warmupRamp(firstWeight, target, unit)
+    const last = current[current.length - 1]
+    if (noneChecked) {
+      const changes = reramp(workoutExerciseId, firstWeight, unit, target)
+      if (changes.length > 0) queueSets(edit, workoutExerciseId, changes)
+    }
+    const warmups: PendingWarmups = {
+      workoutExerciseId,
+      rows: ramp
+        .slice(current.length)
+        .map((step) => (noneChecked || !last ? step : { weight: last.weight, reps: last.reps })),
+    }
+    return enqueue(edit, () => insertWarmups(edit, warmups), { warmups })
   }
 
   return {
@@ -370,7 +911,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
     async start(programId, dayId) {
       const id = await workouts.startFromProgramDay(programId, dayId)
-      clearNoteState()
+      clearQueue()
       writeNoteJournal(null)
       set({ ...initial })
       await refresh()
@@ -437,8 +978,9 @@ export const useSessionStore = create<SessionState>((set, get) => {
         if (uncheck) delete next.completedAt
         return next
       })
-      schedulePatch(pad.setId, fields)
-      if (uncheck) writeCompleted(pad.setId, false)
+      const changes: Array<[string, SetFields]> = [
+        [pad.setId, uncheck ? { ...fields, completedAt: undefined } : fields],
+      ]
       // WARM-4: set 1 weight drives the ramp until a warm-up is checked.
       if (
         !found.warmup &&
@@ -446,8 +988,9 @@ export const useSessionStore = create<SessionState>((set, get) => {
         found.entry.sets[0]?.id === pad.setId &&
         found.entry.warmups.every((row) => row.completedAt == null)
       ) {
-        reramp(found.entry.exercise.id, fields.weight, pad.entry.unit)
+        changes.push(...reramp(found.entry.exercise.id, fields.weight, pad.entry.unit))
       }
+      queueSets(setEdit(found), found.entry.exercise.id, changes)
     },
 
     padNext() {
@@ -473,8 +1016,10 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     setRir(setId, rir, rirIsPlus) {
+      const found = findSet(setId)
+      if (!found) return
       mapSets(setId, (row) => ({ ...row, rir, rirIsPlus }))
-      schedulePatch(setId, { rir, rirIsPlus })
+      queueSets(setEdit(found), found.entry.exercise.id, [[setId, { rir, rirIsPlus }]])
     },
 
     toggleComplete(setId, unit) {
@@ -490,7 +1035,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
           delete next.completedAt
           return next
         })
-        writeCompleted(setId, false)
+        queueCompleted(found, undefined)
         return
       }
       if (!canCheck(found.set)) {
@@ -498,8 +1043,9 @@ export const useSessionStore = create<SessionState>((set, get) => {
         get().openPad(setId, target.field, target.side, unit)
         return
       }
-      mapSets(setId, (row) => ({ ...row, completedAt: Date.now() }))
-      writeCompleted(setId, true)
+      const completedAt = Date.now()
+      mapSets(setId, (row) => ({ ...row, completedAt }))
+      queueCompleted(found, completedAt)
       // Checking a set is training: a paused workout clock starts again.
       get().resume()
       useRestTimerStore.getState().onSetCompleted(found.entry.exercise.id)
@@ -520,7 +1066,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
           delete next.completedAt
           return next
         })
-        writeCompleted(setId, false)
+        queueCompleted(found, undefined)
         return
       }
       if (!canCheck(found.set)) {
@@ -528,10 +1074,11 @@ export const useSessionStore = create<SessionState>((set, get) => {
         get().openPad(setId, target.field, target.side, unit)
         return
       }
-      mapSets(setId, (row) => ({ ...row, completedAt: Date.now() }))
+      const completedAt = Date.now()
+      mapSets(setId, (row) => ({ ...row, completedAt }))
       // A checked warm-up leaves the table, so a pad on it closes.
       if (get().pad?.setId === setId) set({ pad: null })
-      writeCompleted(setId, true)
+      queueCompleted(found, completedAt)
       get().resume()
       // No rest between warm-ups; only the one that leaves none unchecked starts one.
       const left = found.entry.warmups.filter((row) => row.id !== setId && row.completedAt == null)
@@ -539,54 +1086,17 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     async setWarmupCount(workoutExerciseId, count, unit) {
-      const target = Math.min(WARMUP_MAX, Math.max(0, Math.round(count)))
-      // Runs in the queue so a fast second tap sees the rows the first one created.
-      await enqueue(async () => {
-        const entry = get().exercises.find((item) => item.exercise.id === workoutExerciseId)
-        if (!entry) return
-        const current = entry.warmups
-        if (target === current.length) return
-        const noneChecked = current.every((row) => row.completedAt == null)
-        const firstWeight = entry.sets[0]?.weight ?? 0
-
-        if (target < current.length) {
-          const removable = current.filter((row) => row.completedAt == null).reverse()
-          const doomed = removable.slice(0, current.length - target)
-          const doomedIds = new Set(doomed.map((row) => row.id))
-          set((state) => ({
-            exercises: state.exercises.map((item) =>
-              item.exercise.id === workoutExerciseId
-                ? { ...item, warmups: item.warmups.filter((row) => !doomedIds.has(row.id)) }
-                : item,
-            ),
-            pad: state.pad && doomedIds.has(state.pad.setId) ? null : state.pad,
-            openSwipeSetId: null,
-          }))
-          for (const id of doomedIds) {
-            pendingPatches.delete(id)
-            void enqueue(() => sets.softDelete(id))
-          }
-          if (noneChecked) reramp(workoutExerciseId, firstWeight, unit)
-          return
-        }
-
-        // Increase: none checked re-ramps everything, else new rows copy the last warm-up.
-        const ramp = warmupRamp(firstWeight, target, unit)
-        const last = current[current.length - 1]
-        if (noneChecked) reramp(workoutExerciseId, firstWeight, unit, target)
-        const created: SetRecord[] = []
-        for (let i = current.length; i < target; i += 1) {
-          const fields = noneChecked || !last ? ramp[i] : { weight: last.weight, reps: last.reps }
-          created.push(await sets.addWarmup(workoutExerciseId, fields))
-        }
-        set((state) => ({
-          exercises: state.exercises.map((item) =>
-            item.exercise.id === workoutExerciseId
-              ? { ...item, warmups: [...item.warmups, ...created] }
-              : item,
-          ),
-        }))
-      })
+      if (get().saveIssue && !(await retrySave())) return
+      let inserting: Promise<boolean> | undefined
+      const change = () => {
+        inserting = changeWarmupCount(workoutExerciseId, count, unit)
+      }
+      // A second count change must see every row of the first, and a reset replaces them.
+      const blocked = () =>
+        pendingResets.has(workoutExerciseId) || pendingWarmups(workoutExerciseId) !== undefined
+      if (blocked()) await afterQueued(blocked, change)
+      else change()
+      await inserting
     },
 
     pause() {
@@ -594,7 +1104,9 @@ export const useSessionStore = create<SessionState>((set, get) => {
       if (!workout || workout.pausedAt != null) return
       const at = Date.now()
       set({ workout: { ...workout, pausedAt: at } })
-      void enqueue(() => workouts.pause(workout.id, at))
+      void enqueue({ label: 'Workout timer', workoutExerciseId: null }, () =>
+        workouts.pause(workout.id, at),
+      )
     },
 
     resume() {
@@ -608,66 +1120,60 @@ export const useSessionStore = create<SessionState>((set, get) => {
           pausedMs: (workout.pausedMs ?? 0) + Math.max(0, at - workout.pausedAt),
         },
       })
-      void enqueue(() => workouts.resume(workout.id, at))
+      void enqueue({ label: 'Workout timer', workoutExerciseId: null }, () =>
+        workouts.resume(workout.id, at),
+      )
     },
 
     async addSet(workoutExerciseId) {
-      await enqueue(async () => {
-        const created = await sets.add(workoutExerciseId)
-        set((state) => ({
-          exercises: state.exercises.map((entry) =>
-            entry.exercise.id === workoutExerciseId
-              ? { ...entry, sets: [...entry.sets, created] }
-              : entry,
-          ),
-        }))
-      })
+      if (get().saveIssue && !(await retrySave())) return
+      const add = () =>
+        enqueue(
+          exerciseEdit('New set', workoutExerciseId),
+          async () => {
+            const created = await sets.add(workoutExerciseId)
+            set((state) => ({
+              exercises: state.exercises.map((entry) =>
+                entry.exercise.id === workoutExerciseId
+                  ? { ...entry, sets: [...entry.sets, created] }
+                  : entry,
+              ),
+            }))
+          },
+          { addFor: workoutExerciseId },
+        )
+      if (!pendingResets.has(workoutExerciseId)) {
+        await add()
+        return
+      }
+      let adding: Promise<boolean> | undefined
+      await afterQueued(
+        () => pendingResets.has(workoutExerciseId),
+        () => {
+          // The exercise may have been removed during the wait.
+          if (get().exercises.some((entry) => entry.exercise.id === workoutExerciseId)) {
+            adding = add()
+          }
+        },
+      )
+      await adding
     },
 
     setUnilateral(workoutExerciseId, on) {
-      const target = get().exercises.find((entry) => entry.exercise.id === workoutExerciseId)
-      const convert = (row: SetRecord) =>
-        (row.unilateral != null) === on ? row : on ? toUnilateral(row) : fromUnilateral(row)
-      // The converted rows are the truth: schedule their logged fields as ordinary pending patches.
-      for (const row of target?.sets ?? []) {
-        const next = convert(row)
-        if (next === row) continue
-        pendingPatches.set(row.id, {
-          ...pendingPatches.get(row.id),
-          weight: next.weight,
-          reps: next.reps,
-          partialReps: next.partialReps,
-          unilateral: next.unilateral,
-        })
+      // The new row must be in memory before a conversion is queued, or it would miss
+      // it; a reset would overwrite the converted rows.
+      const blocked = () => pendingResets.has(workoutExerciseId) || addQueued(workoutExerciseId)
+      if (!blocked()) {
+        convertUnilateral(workoutExerciseId, on)
+        return
       }
-      set((state) => ({
-        exercises: state.exercises.map((entry) =>
-          entry.exercise.id === workoutExerciseId
-            ? {
-                ...entry,
-                sets: entry.sets.map(convert),
-              }
-            : entry,
-        ),
-        pad:
-          state.pad &&
-          state.exercises.some(
-            (entry) =>
-              entry.exercise.id === workoutExerciseId &&
-              entry.sets.some((row) => row.id === state.pad?.setId),
-          )
-            ? null
-            : state.pad,
-        openSwipeSetId: null,
-      }))
-      if (target) {
-        const ids = new Set(target.sets.map((row) => row.id))
-        // One transaction for every pending entry of the exercise, so the toggle never lands half-applied.
-        void enqueue(() => sets.patchMany(takePending((id) => ids.has(id))))
-      }
+      void afterQueued(blocked, () => convertUnilateral(workoutExerciseId, on))
     },
 
     removeSet(setId) {
+      const found = findSet(setId)
+      if (!found) return
+      const workoutExerciseId = found.entry.exercise.id
       set((state) => ({
         exercises: state.exercises.map((entry) => ({
           ...entry,
@@ -677,8 +1183,12 @@ export const useSessionStore = create<SessionState>((set, get) => {
         pad: state.pad?.setId === setId ? null : state.pad,
         openSwipeSetId: null,
       }))
-      pendingPatches.delete(setId)
-      void enqueue(() => sets.softDelete(setId))
+      queueSets(
+        exerciseEdit('Set removal', workoutExerciseId),
+        workoutExerciseId,
+        [[setId, { deletedAt: Date.now() }]],
+        true,
+      )
     },
 
     setSwipeOpen(setId) {
@@ -686,8 +1196,29 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     async swap(workoutExerciseId, newRef, mode) {
-      await enqueue(() => workoutExercises.swap(workoutExerciseId, newRef, mode))
-      await refresh()
+      if (pendingResets.has(workoutExerciseId)) return false
+      const reset = mode === 'reset' ? { edit: null } : undefined
+      if (reset) pendingResets.set(workoutExerciseId, reset)
+      try {
+        if (get().saveIssue && !(await retrySave())) return false
+        const workoutId = get().workout?.id
+        if (!workoutId) return false
+        return await enqueue(
+          exerciseEdit('Exercise swap', workoutExerciseId),
+          async () => {
+            const started = generation
+            // Read first: once the swap is stored, memory must follow in one step.
+            const previous = await workouts.previousSets(newRef, workoutId)
+            const swapped = await workoutExercises.swap(workoutExerciseId, newRef, mode)
+            if (started === generation) applySwap(swapped, previous, mode)
+          },
+          { once: true },
+        )
+      } finally {
+        if (reset && pendingResets.get(workoutExerciseId) === reset) {
+          pendingResets.delete(workoutExerciseId)
+        }
+      }
     },
 
     toggleAddPick(ref) {
@@ -707,45 +1238,65 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     async addExercises(refs, position) {
+      if (get().saveIssue && !(await retrySave())) return false
       const workoutId = get().workout?.id
       if (!workoutId) return false
-      let ids: string[] | undefined
-      await enqueue(async () => {
-        ids = await workoutExercises.insert(workoutId, refs, position)
-      })
-      // On failure enqueue already reported the error and reloaded from Dexie.
-      if (!ids) return false
-      await refresh()
+      let ids: string[] = []
+      const added = await enqueue(
+        { label: 'New exercise', workoutExerciseId: null },
+        async () => {
+          ids = await workoutExercises.insert(workoutId, refs, position)
+        },
+        { once: true },
+      )
+      if (!added) return false
+      // The exercises are stored even when the workout has since left the screen.
+      if (!(await refresh({ added: ids }))) return true
       set({ addSelection: [], addPosition: { kind: 'end' } })
       get().focusExercise(ids[0])
       return true
     },
 
     async removeExercise(workoutExerciseId) {
-      const list = get().exercises
-      const index = list.findIndex((entry) => entry.exercise.id === workoutExerciseId)
+      if (get().saveIssue && !(await retrySave())) return
+      const exercises = get().exercises
+      const index = exercises.findIndex((entry) => entry.exercise.id === workoutExerciseId)
       if (index < 0) return
-      if (list.length <= 1) throw new LastExerciseError()
+      if (exercises.length <= 1) throw new LastExerciseError()
 
-      const doomed = list[index]
+      const doomed = exercises[index]
       const setIds = new Set([...doomed.sets, ...doomed.warmups].map((row) => row.id))
-      for (const id of setIds) pendingPatches.delete(id)
+      // Every unsaved edit of its sets is dropped together, so an L/R change stays whole.
+      // An entry is then named by an edit still in it, and leaves the list when none is.
+      list = list.filter((entry) => {
+        if (entry.kind !== 'set' || entry.running > 0) return true
+        let dropped = false
+        for (const [id, change] of entry.changes) {
+          if (change.workoutExerciseId !== workoutExerciseId) continue
+          entry.changes.delete(id)
+          dropped = true
+        }
+        if (!dropped) return true
+        const [left] = entry.changes.values()
+        if (left) entry.edit = left.edit
+        return left !== undefined
+      })
       clearTimeout(noteTimers.get(workoutExerciseId))
       noteTimers.delete(workoutExerciseId)
-      const note = pendingNotes.get(workoutExerciseId)
-      pendingNotes.delete(workoutExerciseId)
-      if (note !== undefined) unjournalNote(workoutExerciseId, note)
+      if (pendingNotes.delete(workoutExerciseId)) unjournalNote(workoutExerciseId)
 
+      const edit = exerciseEdit('Exercise removal', workoutExerciseId)
       const wasFocused = get().focusedExerciseId === workoutExerciseId
-      const neighbour = list[index + 1] ?? list[index - 1]
+      const neighbour = exercises[index + 1] ?? exercises[index - 1]
       set((state) => ({
-        exercises: state.exercises.filter((entry) => entry.exercise.id !== workoutExerciseId),
+        exercises: state.exercises
+          .filter((entry) => entry.exercise.id !== workoutExerciseId)
+          .map((entry, orderIndex) => ({ ...entry, exercise: { ...entry.exercise, orderIndex } })),
         focusedExerciseId: wasFocused ? neighbour.exercise.id : state.focusedExerciseId,
         pad: state.pad && setIds.has(state.pad.setId) ? null : state.pad,
         openSwipeSetId: null,
       }))
-      await enqueue(() => workoutExercises.remove(workoutExerciseId))
-      await refresh()
+      await enqueue(edit, () => workoutExercises.remove(workoutExerciseId))
     },
 
     setExerciseNote(workoutExerciseId, notes) {
@@ -766,14 +1317,24 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
     flushNotes,
     flushPending,
+    retrySave,
 
     async finish() {
       const workout = get().workout
       if (!workout) return { targetReached: false }
-      await flushNotes()
-      await queue
+      const started = generation
+      if (get().saveIssue) throw new UnsavedEditsError()
+      for (;;) {
+        queueNotes()
+        await drained()
+        if (started !== generation) return { targetReached: false }
+        if (get().saveIssue) throw new UnsavedEditsError()
+        if (waitingChanges.size > 0) await Promise.allSettled(waitingChanges)
+        else if (list.length === 0 && flushes.size === 0 && pendingNotes.size === 0) break
+      }
+      // No await since the check above, so no input fits between it and the finish.
       const result = await workouts.finish(workout.id)
-      clearNoteState()
+      clearQueue()
       writeNoteJournal(null)
       useRestTimerStore.getState().clear()
       set({ ...initial, hydrated: true })
@@ -783,16 +1344,27 @@ export const useSessionStore = create<SessionState>((set, get) => {
     async discard() {
       const workout = get().workout
       if (!workout) return
-      clearNoteState()
-      await queue
-      await workouts.discard(workout.id)
+      // Holds the loop: the write in flight and any flush end, nothing new starts.
+      const run = (async () => {
+        await settled()
+        await workouts.discard(workout.id)
+      })()
+      discarding = run
+      try {
+        await run
+      } catch (error) {
+        discarding = null
+        kick()
+        throw error
+      }
+      clearQueue()
       writeNoteJournal(null)
       useRestTimerStore.getState().clear()
       set({ ...initial, hydrated: true })
     },
 
     reset() {
-      clearNoteState()
+      clearQueue()
       writeNoteJournal(null)
       useRestTimerStore.getState().clear()
       set({ ...initial })

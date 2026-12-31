@@ -1,3 +1,4 @@
+import { SaveRecoveryCard } from '@/components/session/SaveRecoveryCard'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Stepper } from '@/components/ui/stepper'
 import { useUnit } from '@/settings/SettingsProvider'
@@ -80,6 +81,7 @@ export function WarmupSheet({
             </ul>
           )}
         </div>
+        <SaveRecoveryCard className="px-4 pt-2.5 pb-4" />
       </SheetContent>
     </Sheet>
   )

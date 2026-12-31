@@ -9,8 +9,11 @@ import type { Set as SetRecord } from '@/db/types'
 const baseRepo = createRepo<SetRecord>(db.sets, 'sets')
 
 export type SetFields = Partial<
-  Pick<SetRecord, 'weight' | 'reps' | 'partialReps' | 'unilateral' | 'rir' | 'rirIsPlus'>
->
+  Pick<SetRecord, 'weight' | 'reps' | 'partialReps' | 'unilateral' | 'rir' | 'rirIsPlus' | 'completedAt'>
+> & {
+  /** Soft-deletes the row in the same transaction as the rest of its batch. */
+  deletedAt?: number
+}
 
 async function liveSets(workoutExerciseId: string): Promise<SetRecord[]> {
   const rows = await db.sets.where('workoutExerciseId').equals(workoutExerciseId).toArray()
@@ -19,7 +22,31 @@ async function liveSets(workoutExerciseId: string): Promise<SetRecord[]> {
 
 export type WarmupFields = Pick<SetRecord, 'weight' | 'reps'>
 
-const LOGGED_FIELDS = ['weight', 'reps', 'partialReps', 'unilateral', 'rir', 'rirIsPlus'] as const
+const LOGGED_FIELDS = [
+  'weight',
+  'reps',
+  'partialReps',
+  'unilateral',
+  'rir',
+  'rirIsPlus',
+  'completedAt',
+  'deletedAt',
+] as const
+
+/** Plain values by identity, `unilateral` by the values of its sides. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return a === b
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  return Object.keys({ ...left, ...right }).every((key) => left[key] === right[key])
+}
+
+/** True when the stored row already holds every patched field; `undefined` means "no such key". */
+function isUnchanged(row: SetRecord, patch: SetFields): boolean {
+  return Object.entries(patch).every(([key, value]) =>
+    value === undefined ? !(key in row) : sameValue(row[key as keyof SetRecord], value),
+  )
+}
 
 export const sets = {
   ...baseRepo,
@@ -75,6 +102,8 @@ export const sets = {
    * Writes the logged fields of several sets in one transaction, so a batch
    * (an L/R toggle, a flush) never lands half-applied. A field passed as
    * `undefined` is removed from the row, not stored as an undefined key.
+   * Checking a set needs at least one rep. A row that is missing, deleted or
+   * already holds the values is left alone: no stamp, no sync mark.
    */
   async patchMany(entries: ReadonlyArray<readonly [string, SetFields]>): Promise<void> {
     if (entries.length === 0) return
@@ -83,6 +112,12 @@ export const sets = {
       for (const [id, fields] of entries) {
         const patch: SetFields = {}
         for (const key of LOGGED_FIELDS) if (key in fields) (patch as Record<string, unknown>)[key] = fields[key]
+        const row = await db.sets.get(id)
+        if (!row || row.deletedAt != null) continue
+        if (typeof patch.completedAt === 'number' && !canCheck({ ...row, ...patch })) {
+          throw new Error('A set needs at least 1 rep to be checked')
+        }
+        if (isUnchanged(row, patch)) continue
         await db.sets.update(id, { ...patch, updatedAt: timestamp })
         await markDirty('sets', id)
       }

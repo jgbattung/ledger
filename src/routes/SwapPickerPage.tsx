@@ -28,6 +28,7 @@ export function SwapPickerPage() {
   const goBack = useGoBack('/session')
   const [picked, setPicked] = useState<ListedExercise | null>(null)
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   // A custom exercise just created from this picker opens the Keep / Reset
   // sheet straight away (decision D).
@@ -53,9 +54,10 @@ export function SwapPickerPage() {
   const choose = async (mode: 'keep' | 'reset') => {
     if (!picked || busy) return
     setBusy(true)
+    setFailed(false)
     try {
-      await useSessionStore.getState().swap(entry.exercise.id, picked.ref, mode)
-      goBack()
+      if (await useSessionStore.getState().swap(entry.exercise.id, picked.ref, mode)) goBack()
+      else setFailed(true)
     } finally {
       setBusy(false)
     }
@@ -90,12 +92,15 @@ export function SwapPickerPage() {
       <SwapModeSheet
         open={picked !== null}
         onOpenChange={(open) => {
-          if (!open && !busy) setPicked(null)
+          if (open || busy) return
+          setPicked(null)
+          setFailed(false)
         }}
         toName={picked?.name ?? ''}
         fromName={fromName}
         keepSummary={snapshot ? formatTargets(snapshot) : null}
         busy={busy}
+        error={failed ? 'Couldn’t swap. Try again.' : null}
         onChoose={(mode) => void choose(mode)}
       />
     </>

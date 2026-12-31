@@ -6,6 +6,7 @@ import { NewExerciseButton } from '@/components/library/NewExerciseButton'
 import { PickerRow } from '@/components/library/PickerRow'
 import { PickerTray } from '@/components/programs/PickerTray'
 import { AddPositionSheet } from '@/components/session/AddPositionSheet'
+import { FieldError } from '@/components/ui/field-error'
 import type { InsertPosition } from '@/db/repos/workoutExercises'
 import type { ExerciseRef } from '@/db/types'
 import { filterExercises } from '@/exercises/filtering'
@@ -54,6 +55,7 @@ export function AddExercisePicker({
 }) {
   const [positionOpen, setPositionOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   const custom = useCustomExerciseStore(selectLive)
   const listedByKey = useMemo(
@@ -110,8 +112,10 @@ export function AddExercisePicker({
   const add = async () => {
     if (busy || selection.length === 0) return
     setBusy(true)
+    setFailed(false)
     try {
       if (await onAdd(selection, position)) onAdded()
+      else setFailed(true)
     } finally {
       setBusy(false)
     }
@@ -163,6 +167,11 @@ export function AddExercisePicker({
                 <span className="min-w-0 flex-1 truncate text-right font-medium">{positionLabel}</span>
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               </button>
+              <FieldError
+                alert
+                className="mt-0"
+                message={failed ? 'Couldn’t add. Your picks are still here. Try again.' : null}
+              />
               <button
                 type="button"
                 disabled={busy}

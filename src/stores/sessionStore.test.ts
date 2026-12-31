@@ -995,43 +995,6 @@ describe('sessionStore - L/R sets (LG-012)', () => {
       await expectDexieMatchesMemory(0)
     })
 
-    it('a failing toggle write reloads from Dexie and a later edit does not leave them apart', async () => {
-      await startPush()
-      const bench = store().exercises[0]
-      const id = bench.sets[0].id
-      const spy = vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(new Error('QuotaExceededError'))
-      store().setUnilateral(bench.exercise.id, true)
-      store().openPad(id, 'weight', 'R', 'kg')
-      type('back', 'back', '2', '2')
-      await settle()
-      spy.mockRestore()
-
-      expect(store().error).toBe('QuotaExceededError')
-      await expectDexieMatchesMemory(0)
-    })
-
-    // Known gap (pre-existing on main, logged for the Architect): a failed write reloads memory from
-    // Dexie, but edits queued behind it still land, so Dexie ends up ahead of memory. Flip to `it` once fixed.
-    it.fails('a toggle write that fails while the next edit is queued leaves Dexie matching memory', async () => {
-      await startPush()
-      const bench = store().exercises[0]
-      const id = bench.sets[0].id
-      let fail: (error: Error) => void = () => {}
-      const spy = vi
-        .spyOn(sets, 'patchMany')
-        .mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)))
-      store().setUnilateral(bench.exercise.id, true)
-      await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
-      store().openPad(id, 'weight', 'R', 'kg')
-      type('back', 'back', '2', '2')
-      fail(new Error('QuotaExceededError'))
-      await settle()
-      spy.mockRestore()
-
-      expect(store().error).toBe('QuotaExceededError')
-      await expectDexieMatchesMemory(0)
-    })
-
     it('normal edits, RIR and completion never drop a field they did not touch', async () => {
       const bench = await withPartial()
       const id = bench.sets[0].id

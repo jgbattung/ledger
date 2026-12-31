@@ -21,6 +21,7 @@ const ICON_BUTTON =
 export function WorkoutBar() {
   const { workout } = useInProgressWorkout()
   const exercises = useSessionStore((state) => state.exercises)
+  const unsaved = useSessionStore((state) => state.saveIssue != null)
   const [now, setNow] = useState(() => Date.now())
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const paused = workout ? isPaused(workout) : false
@@ -54,27 +55,33 @@ export function WorkoutBar() {
           className="flex min-w-0 flex-1 flex-col justify-center self-stretch rounded-md py-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           <span className="truncate text-sm font-semibold">{workout.name}</span>
-          <span className="text-xs leading-snug text-muted-foreground tabular-nums">
-            <span
-              aria-label={paused ? 'Workout duration, paused' : 'Workout duration'}
-              className={paused ? 'text-muted-foreground' : 'font-semibold text-foreground'}
-            >
-              {formatClock(workoutElapsedMs(workout, now))}
+          {unsaved ? (
+            <span role="status" className="text-xs leading-snug font-semibold">
+              Not saved. Open to retry.
             </span>
-            {' · '}
-            <span className="whitespace-nowrap">{`${done} of ${allSets.length} sets`}</span>
-            {rest.resting ? (
-              <>
-                {' · '}
-                <span
-                  aria-label={`Rest ${formatSeconds(rest.remaining)} left`}
-                  className="whitespace-nowrap font-semibold text-foreground"
-                >
-                  {`Rest ${formatSeconds(rest.remaining)}`}
-                </span>
-              </>
-            ) : null}
-          </span>
+          ) : (
+            <span className="text-xs leading-snug text-muted-foreground tabular-nums">
+              <span
+                aria-label={paused ? 'Workout duration, paused' : 'Workout duration'}
+                className={paused ? 'text-muted-foreground' : 'font-semibold text-foreground'}
+              >
+                {formatClock(workoutElapsedMs(workout, now))}
+              </span>
+              {' · '}
+              <span className="whitespace-nowrap">{`${done} of ${allSets.length} sets`}</span>
+              {rest.resting ? (
+                <>
+                  {' · '}
+                  <span
+                    aria-label={`Rest ${formatSeconds(rest.remaining)} left`}
+                    className="whitespace-nowrap font-semibold text-foreground"
+                  >
+                    {`Rest ${formatSeconds(rest.remaining)}`}
+                  </span>
+                </>
+              ) : null}
+            </span>
+          )}
         </Link>
         <button
           type="button"

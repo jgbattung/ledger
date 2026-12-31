@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { db } from '@/db/ledger'
-import { programs, settings, workouts } from '@/db/repos'
+import { programs, sets, settings, workoutExercises, workouts } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
 import { setLastTab } from '@/lib/lastTab'
 import { SettingsProvider } from '@/settings/SettingsProvider'
@@ -316,6 +316,182 @@ describe('SessionPage', () => {
     act(() => store().toggleComplete(setId, 'kg'))
     await user.click(await screen.findByRole('button', { name: 'Swap' }))
     expect(await screen.findByRole('status')).toHaveTextContent(/only available before any set/)
+  })
+
+  describe('a failed write (LG-074)', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    const status = async () => (await db.workouts.toArray())[0].status
+
+    /** Parks the next set write; the test rejects it. */
+    function holdSetWrite() {
+      let reject: (error: Error) => void = () => {}
+      const spy = vi
+        .spyOn(sets, 'patchMany')
+        .mockImplementationOnce(() => new Promise<void>((_, fail) => (reject = fail)))
+      return { spy, fail: () => act(async () => reject(new Error('QuotaExceededError'))) }
+    }
+
+    /** Checks a set whose write is rejected. */
+    async function failCheck(setId: string) {
+      vi.spyOn(sets, 'patchMany').mockRejectedValueOnce(new Error('QuotaExceededError'))
+      logReps(setId, '8')
+      await act(async () => store().toggleComplete(setId, 'kg'))
+    }
+
+    async function requestFinishFromMenu(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole('button', { name: 'Workout menu' }))
+      await user.click(await screen.findByRole('button', { name: 'Finish workout' }))
+    }
+
+    it('blocks Finish until Retry saves the edit; the finished workout has the retried values', async () => {
+      await startPush()
+      const user = userEvent.setup()
+      const router = renderSession()
+      await screen.findByRole('table', { name: 'Sets' })
+      const workoutId = store().workout!.id
+      const all = store().exercises.flatMap((entry) => entry.sets)
+      for (const set of all.slice(1)) {
+        logReps(set.id, '8')
+        act(() => store().toggleComplete(set.id, 'kg'))
+      }
+      await act(() => store().flushNotes())
+      act(() => store().focusExercise(store().exercises[0].exercise.id))
+      await failCheck(all[0].id)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Set 1 didn.t save/)
+      // Every set is checked, but the Finish bar is not offered.
+      expect(screen.queryByRole('button', { name: 'Finish workout' })).toBeNull()
+      await requestFinishFromMenu(user)
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(router.state.location.pathname).toBe('/session')
+      expect(await status()).toBe('in_progress')
+
+      await user.click(screen.getByRole('button', { name: 'Retry save' }))
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+      await user.click(await screen.findByRole('button', { name: 'Finish workout' }))
+      expect(await screen.findByText('Workout summary')).toBeInTheDocument()
+      const reopened = await workouts.loadSession(workoutId)
+      expect(reopened?.workout.status).toBe('finished')
+      expect(reopened?.exercises[0].sets[0]).toMatchObject({ id: all[0].id, reps: 8 })
+      expect(reopened?.exercises[0].sets[0].completedAt).toBeTypeOf('number')
+    })
+
+    it('a write that fails closes an open confirm sheet, and stops a Finish already confirmed', async () => {
+      await startPush()
+      const user = userEvent.setup()
+      const router = renderSession()
+      await screen.findByRole('table', { name: 'Sets' })
+      const [first, second] = store().exercises[0].sets
+      const confirmSheet = () => screen.findByRole('dialog', { name: /^Finish with/ })
+
+      const open = holdSetWrite()
+      logReps(first.id, '8')
+      await waitFor(() => expect(open.spy).toHaveBeenCalledTimes(1))
+      await requestFinishFromMenu(user)
+      await confirmSheet()
+      await open.fail()
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await user.click(await screen.findByRole('button', { name: 'Retry save' }))
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+
+      open.spy.mockClear()
+      const confirmed = holdSetWrite()
+      logReps(second.id, '9')
+      await waitFor(() => expect(confirmed.spy).toHaveBeenCalledTimes(1))
+      await requestFinishFromMenu(user)
+      await user.click(within(await confirmSheet()).getByRole('button', { name: 'Finish workout' }))
+      expect(await status()).toBe('in_progress')
+      await confirmed.fail()
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Set 2 didn.t save/)
+      expect(router.state.location.pathname).toBe('/session')
+      expect(await status()).toBe('in_progress')
+    })
+
+    it('names the exercise when another one is focused, and Retry stays reachable over the number pad', async () => {
+      await startPush()
+      const user = userEvent.setup()
+      renderSession()
+      await screen.findByRole('table', { name: 'Sets' })
+      const [bench, pull] = store().exercises
+      for (const set of bench.sets.slice(0, 2)) {
+        logReps(set.id, '8')
+        act(() => store().toggleComplete(set.id, 'kg'))
+      }
+      await act(() => store().flushNotes())
+      // Checking the last set moves on to the next exercise.
+      await failCheck(bench.sets[2].id)
+      expect(store().focusedExerciseId).toBe(pull.exercise.id)
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /Set 3 for Barbell Bench Press didn.t save/,
+      )
+
+      act(() => store().openPad(pull.sets[0].id, 'weight', undefined, 'kg'))
+      expect(await screen.findByRole('group', { name: 'Number pad' })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Retry save' }))
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+      expect((await db.sets.get(bench.sets[2].id))?.completedAt).toBeTypeOf('number')
+    })
+
+    it('a failed exercise removal names the removed exercise until Retry removes it', async () => {
+      await startPush()
+      const user = userEvent.setup()
+      renderSession()
+      await screen.findByRole('table', { name: 'Sets' })
+      const [bench, pull] = store().exercises
+      const remove = workoutExercises.remove
+      let release = () => {}
+      vi.spyOn(workoutExercises, 'remove')
+        .mockRejectedValueOnce(new Error('QuotaExceededError'))
+        .mockImplementationOnce(async (id) => {
+          await new Promise<void>((resolve) => (release = resolve))
+          return remove(id)
+        })
+      await act(() => store().removeExercise(bench.exercise.id))
+
+      expect(await screen.findByRole('heading', { level: 2, name: 'Pull-Up' })).toBeInTheDocument()
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /Exercise removal for Barbell Bench Press didn.t save/,
+      )
+      await user.click(screen.getByRole('button', { name: 'Retry save' }))
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /Saving exercise removal for Barbell Bench Press/,
+      )
+      await act(async () => release())
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+      const reopened = await workouts.loadSession(store().workout!.id)
+      expect(reopened?.exercises.map((entry) => entry.exercise.id)).toEqual([pull.exercise.id])
+    })
+
+    it('a successful Retry returns focus to where it was', async () => {
+      await startPush()
+      const user = userEvent.setup()
+      renderSession()
+      const before = await screen.findByRole('button', { name: 'Workout menu' })
+      await failCheck(store().exercises[0].sets[0].id)
+      const retry = await screen.findByRole('button', { name: 'Retry save' })
+      act(() => before.focus())
+      await user.click(retry)
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+      expect(before).toHaveFocus()
+    })
+
+    it('a failed workout note is announced and retried inside its sheet', async () => {
+      await startPush()
+      const user = userEvent.setup()
+      renderSession()
+      await user.click(await screen.findByRole('button', { name: 'Workout menu' }))
+      await user.click(screen.getByRole('button', { name: 'Workout note' }))
+      vi.spyOn(workouts, 'setNotes').mockRejectedValueOnce(new Error('QuotaExceededError'))
+      await user.type(await screen.findByRole('textbox', { name: 'Workout note' }), 'Great')
+      await act(() => store().flushNotes())
+
+      const sheet = screen.getByRole('dialog', { name: 'Workout note' })
+      expect(await within(sheet).findByRole('alert')).toHaveTextContent(/Workout note didn.t save/)
+      await user.click(within(sheet).getByRole('button', { name: 'Retry save' }))
+      await waitFor(() => expect(within(sheet).queryByRole('alert')).toBeNull())
+      expect((await db.workouts.toArray())[0].notes).toBe('Great')
+    })
   })
 
   describe('exercise switch motion', () => {

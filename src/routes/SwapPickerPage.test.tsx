@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { db } from '@/db/ledger'
-import { programs } from '@/db/repos'
+import { programs, workoutExercises } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
 import { seedProgram } from '@/routes/editorTestUtils'
 import { SwapPickerPage } from '@/routes/SwapPickerPage'
@@ -72,6 +72,26 @@ describe('SwapPickerPage', () => {
     expect(stored?.exerciseRef.exerciseId).toBe('dumbbell-bench-press')
     expect(stored?.swappedFrom?.exerciseId).toBe('barbell-bench-press')
     expect(stored?.targetsSnapshot?.repMin).toBe(8)
+  })
+
+  it('a failed swap keeps the sheet open and says so; choosing again works', async () => {
+    const { router, bench } = await startAndOpenSwap()
+    const user = userEvent.setup()
+    await search(user, 'dumbbell bench press')
+    await user.click(await screen.findByRole('button', { name: /^Select Dumbbell Bench Press(?! with)/ }))
+    const sheet = await screen.findByRole('dialog', { name: /Swap to Dumbbell Bench Press/ })
+    const swap = vi
+      .spyOn(workoutExercises, 'swap')
+      .mockRejectedValueOnce(new Error('QuotaExceededError'))
+    await user.click(within(sheet).getByRole('button', { name: /Keep targets/ }))
+
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(/Couldn.t swap\. Try again\./)
+    expect(router.state.location.pathname).toBe(`/session/swap/${bench}`)
+
+    await user.click(within(sheet).getByRole('button', { name: /Keep targets/ }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/session'))
+    swap.mockRestore()
+    expect((await db.workoutExercises.get(bench))?.exerciseRef.exerciseId).toBe('dumbbell-bench-press')
   })
 
   it('Reset clears the targets', async () => {

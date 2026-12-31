@@ -232,14 +232,14 @@ it('the optional widgets say what they will show while there is no finished work
   ).toBeInTheDocument()
 })
 
-it('the optional widgets follow a workout edited and one discarded after a visit', async () => {
+it('the optional widgets follow a workout edited and one removed after a visit', async () => {
   const kept = in2026(12, 1)
   const edited = in2026(12, 8)
-  const discarded = in2026(12, 15)
+  const removed = in2026(12, 15)
   await storeLayout([{ type: 'muscles' }, { type: 'recent' }, exercise(BENCH)])
   await seedFinishedWorkout(kept, { [BENCH]: 3 }, { weight: 60, reps: 6 })
   await seedFinishedWorkout(edited, { [BENCH]: 3 }, { weight: 90, reps: 6 })
-  await seedFinishedWorkout(discarded, { [BENCH]: 6 }, { weight: 100, reps: 6 })
+  await seedFinishedWorkout(removed, { [BENCH]: 6 }, { weight: 100, reps: 6 })
   render(<App />)
   const user = userEvent.setup()
   const recentLinks = async () =>
@@ -248,13 +248,13 @@ it('the optional widgets follow a workout edited and one discarded after a visit
       .slice(1)
       .map((row) => row.getAttribute('href'))
 
-  expect(await recentLinks()).toEqual([discarded, edited, kept].map((at) => `/workouts/w${at}`))
+  expect(await recentLinks()).toEqual([removed, edited, kept].map((at) => `/workouts/w${at}`))
   expect(map(await findWidget('Muscles trained'))).toHaveAccessibleName(/chest:? 4(?!\d|\.\d)/i)
   expect(chart()).toHaveAccessibleName(/latest 123\.3\.$/)
 
   await user.click(screen.getByRole('link', { name: 'Workout' }))
   expect(await screen.findByRole('heading', { level: 1, name: 'Workout' })).toBeInTheDocument()
-  await workouts.discard(`w${discarded}`)
+  await workouts.softDelete(`w${removed}`)
   await sets.patchMany([0, 1, 2].map((n) => [`${BENCH}-${edited}-${n}`, { weight: 96 }]))
   await user.click(screen.getByRole('link', { name: 'Dashboard' }))
 

@@ -153,13 +153,13 @@ describe('Default Dashboard widgets', () => {
     expect(document.body).toHaveTextContent('Beat a previous best and it shows up here.')
   })
 
-  it('shows a workout discarded, one edited and one added after a visit the next time the Dashboard opens', async () => {
+  it('shows a workout removed, one edited and one added after a visit the next time the Dashboard opens', async () => {
     const edited = in2026(12, 8)
-    const discarded = in2026(12, 15)
+    const removed = in2026(12, 15)
     const added = in2026(12, 22)
     await seedFinishedWorkout(in2026(12, 1), { [BENCH]: 2 }, { weight: 60, reps: 10 })
     await seedFinishedWorkout(edited, { [BENCH]: 1 }, { weight: 80, reps: 10 })
-    await seedFinishedWorkout(discarded, { [BENCH]: 4 }, { weight: 90, reps: 10 })
+    await seedFinishedWorkout(removed, { [BENCH]: 4 }, { weight: 90, reps: 10 })
     render(<App />)
     const user = userEvent.setup()
 
@@ -169,13 +169,13 @@ describe('Default Dashboard widgets', () => {
     )
     expect(trainedDays().sort()).toEqual(['2026-12-01', '2026-12-08', '2026-12-15'])
     expect(recordRows().map((row) => row.getAttribute('href'))).toEqual([
-      `/workouts/w${discarded}`,
+      `/workouts/w${removed}`,
       `/workouts/w${edited}`,
     ])
 
     await user.click(screen.getByRole('link', { name: 'Workout' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Workout' })).toBeInTheDocument()
-    await workouts.discard(`w${discarded}`)
+    await workouts.softDelete(`w${removed}`)
     await sets.patchMany([[`${BENCH}-${edited}-0`, { weight: 85 }]])
     await seedFinishedWorkout(added, { [BENCH]: 2 }, { weight: 95, reps: 10 })
     await user.click(screen.getByRole('link', { name: 'Dashboard' }))

@@ -1,6 +1,5 @@
 import { useRef } from 'react'
-import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
+import { RecoveryCard } from '@/components/session/RecoveryCard'
 import { exerciseName } from '@/programs/model'
 import { useSessionStore } from '@/stores/sessionStore'
 
@@ -39,30 +38,17 @@ export function SaveRecoveryCard({ className }: { className?: string }) {
   }
 
   return (
-    <div className={cn('shrink-0', className)}>
-      <div
-        ref={cardRef}
-        role="alert"
-        className="rounded-lg border border-warning-tint-border bg-warning-tint p-3.5"
-      >
-        <p className="text-base font-semibold break-words">
-          {retrying ? `Saving ${inSentence(label)}${name}…` : `${label}${name} didn’t save`}
-        </p>
-        <p className="mt-1 text-sm">
-          {retrying ? 'Keep this workout open.' : 'Your edit is still here. Retry before finishing.'}
-        </p>
-        <Button
-          type="button"
-          disabled={retrying}
-          onFocus={(event) => {
-            if (event.relatedTarget) before.current = event.relatedTarget as HTMLElement
-          }}
-          onClick={() => void retry()}
-          className="mt-3 h-12 w-full text-base"
-        >
-          {retrying ? 'Saving…' : 'Retry save'}
-        </Button>
-      </div>
-    </div>
+    <RecoveryCard
+      ref={cardRef}
+      className={className}
+      title={retrying ? `Saving ${inSentence(label)}${name}…` : `${label}${name} didn’t save`}
+      body={retrying ? 'Keep this workout open.' : 'Your edit is still here. Retry before finishing.'}
+      buttonLabel={retrying ? 'Saving…' : 'Retry save'}
+      busy={retrying}
+      onFocus={(event) => {
+        if (event.relatedTarget) before.current = event.relatedTarget as HTMLElement
+      }}
+      onRetry={() => void retry()}
+    />
   )
 }

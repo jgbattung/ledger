@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/db/ledger'
 import { resetDb } from '@/db/test-utils'
 import { programs } from '@/db/repos/programs'
@@ -358,9 +358,16 @@ describe('workouts finish, discard, previous', () => {
   it('finish still works after the program is deleted or the day removed', async () => {
     const { programId, pushId, draft } = await seedProgram()
     const id = await workouts.startFromProgramDay(programId, pushId)
+    await logAll(id)
     await programs.saveTree({ ...draft, isNew: false, days: draft.days.slice(1) })
     await workouts.finish(id)
-    expect((await workouts.get(id))?.status).toBe('finished')
+    const finished = await workouts.loadSession(id)
+    expect(finished?.workout.status).toBe('finished')
+    expect(finished?.exercises.map((e) => e.sets.length)).toEqual([3, 2])
+    // Pull is now the first day, and still the next one to do.
+    const remaining = await programs.get(programId)
+    expect(remaining?.completedDayIds ?? []).toEqual([])
+    expect(remaining).toMatchObject({ currentDayIndex: 0, currentCycleIndex: 0 })
 
     const second = await workouts.startFromProgramDay(programId, draft.days[1].id)
     await programs.softDeleteCascade(programId)
@@ -433,6 +440,108 @@ describe('workouts finish, discard, previous', () => {
     expect(await reps(2_500)).toEqual([8, 8, 8])
     expect(await reps(2_000)).toEqual([5, 5, 5])
     expect(await reps(1_000)).toEqual([])
+  })
+})
+
+describe('finishing and advancing the program together (LG-075)', () => {
+  beforeEach(async () => {
+    await resetDb()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  /** Every stored row, sync marks included. */
+  const everything = (database = db) =>
+    Promise.all(database.tables.map((table) => table.toArray()))
+
+  /** Pull in progress with one of its three sets checked, and `done` ticked before it. */
+  async function startPull(done: 'push' | 'push and rest') {
+    const { programId, pushId, pullId, draft } = await seedProgram()
+    await programs.saveTree({ ...draft, isNew: false, targetCycleCount: 1 })
+    await programs.completeDay(programId, pushId)
+    if (done === 'push and rest') await programs.completeDay(programId, draft.days[2].id)
+    const id = await workouts.startFromProgramDay(programId, pullId)
+    const [first] = (await workouts.loadSession(id))!.exercises[0].sets
+    await sets.patch(first.id, { weight: 60, reps: 8 })
+    await sets.setCompleted(first.id, true)
+    return { id, programId, pushId, pullId }
+  }
+
+  it('a failed program write stores nothing, and the next finish moves on to the rest day once', async () => {
+    const { id, programId, pushId, pullId } = await startPull('push')
+    await workouts.pause(id, Date.now())
+    const before = await everything()
+
+    vi.spyOn(db.programs, 'update').mockRejectedValueOnce(new Error('QuotaExceededError'))
+    await expect(workouts.finish(id)).rejects.toThrow('QuotaExceededError')
+    expect(await everything()).toEqual(before)
+
+    await workouts.finish(id)
+    const finished = await workouts.loadSession(id)
+    expect(finished?.workout).toMatchObject({ status: 'finished', pausedAt: null })
+    expect(finished?.exercises[0].sets.map((set) => set.reps)).toEqual([8])
+    expect(await programs.get(programId)).toMatchObject({
+      completedDayIds: [pushId, pullId],
+      currentDayIndex: 2,
+      currentCycleIndex: 0,
+    })
+  })
+
+  it('finishing the last day again after a restart writes nothing and leaves the new pass unticked', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(1_000_000)
+    const { id, programId } = await startPull('push and rest')
+    vi.setSystemTime(2_000_000)
+    expect(await workouts.finish(id)).toEqual({ targetReached: true })
+    expect(await programs.get(programId)).toMatchObject({
+      completedDayIds: [],
+      currentDayIndex: 0,
+      currentCycleIndex: 1,
+    })
+    const before = await everything()
+
+    db.close()
+    vi.resetModules()
+    const restarted = await import('@/db/repos/workouts')
+    const { db: reopened } = await import('@/db/ledger')
+    try {
+      vi.setSystemTime(3_000_000)
+      expect(await restarted.workouts.finish(id)).toEqual({ targetReached: false })
+      expect(await everything(reopened)).toEqual(before)
+    } finally {
+      reopened.close()
+      await db.open()
+    }
+  })
+
+  it('two finishes at once complete the pass once', async () => {
+    const { id, programId } = await startPull('push and rest')
+    const results = await Promise.all([workouts.finish(id), workouts.finish(id)])
+    expect(await programs.get(programId)).toMatchObject({
+      completedDayIds: [],
+      currentDayIndex: 0,
+      currentCycleIndex: 1,
+    })
+    expect(results.filter((result) => result.targetReached)).toHaveLength(1)
+  })
+
+  it('a discarded workout cannot be finished', async () => {
+    const { id } = await startPull('push')
+    await workouts.discard(id)
+    const before = await everything()
+    await expect(workouts.finish(id)).rejects.toThrow('Workout was discarded')
+    expect(await everything()).toEqual(before)
+  })
+
+  it('discarding a finished workout leaves it finished', async () => {
+    const { id } = await startPull('push')
+    await workouts.finish(id)
+    const before = await everything()
+    await workouts.discard(id)
+    expect(await everything()).toEqual(before)
   })
 })
 

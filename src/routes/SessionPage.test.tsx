@@ -21,6 +21,7 @@ function renderSession() {
       { path: '/workout', element: <p>Workout tab</p> },
       { path: '/day', element: <p>Day page</p> },
       { path: '/workouts/:workoutId', element: <p>Workout summary</p> },
+      { path: '/programs/:programId/complete', element: <p>Program complete</p> },
       { path: '/session', element: <SessionPage /> },
       { path: '/session/swap/:workoutExerciseId', element: <p>Swap picker</p> },
       { path: '/exercises/:source/:exerciseId', element: <p>Exercise page</p> },
@@ -491,6 +492,156 @@ describe('SessionPage', () => {
       await user.click(within(sheet).getByRole('button', { name: 'Retry save' }))
       await waitFor(() => expect(within(sheet).queryByRole('alert')).toBeNull())
       expect((await db.workouts.toArray())[0].notes).toBe('Great')
+    })
+  })
+
+  describe('a failed Finish (LG-075)', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    const FAILED = /Couldn.t finish this workout/
+    const setIds = () => store().exercises.flatMap((entry) => entry.sets.map((set) => set.id))
+    const status = async () => (await db.workouts.toArray())[0].status
+    const completedDays = async (programId: string) =>
+      (await programs.get(programId))?.completedDayIds ?? []
+
+    /**
+     * Push with every set checked, its Finish tapped and the program write
+     * rejected. `visited` lists the page changes from then on.
+     */
+    async function failFinish({ lastOfTarget = false } = {}) {
+      const { programId, pushId } = await startPush()
+      if (lastOfTarget) {
+        await programs.update(programId, { targetCycleCount: 1 })
+        await programs.completeDay(programId, (await programs.loadTree(programId))!.days[1].day.id)
+      }
+      const user = userEvent.setup()
+      const router = renderSession()
+      await screen.findByRole('table', { name: 'Sets' })
+      for (const id of setIds()) {
+        logReps(id, '8')
+        act(() => store().toggleComplete(id, 'kg'))
+      }
+      await act(() => store().flushNotes())
+      const summary = `/workouts/${store().workout!.id}`
+      const visited: string[] = []
+      let key = router.state.location.key
+      router.subscribe(({ location }) => {
+        if (location.key === key) return
+        key = location.key
+        visited.push(location.pathname)
+      })
+
+      vi.spyOn(db.programs, 'update').mockRejectedValueOnce(new Error('QuotaExceededError'))
+      await user.click(await screen.findByRole('button', { name: 'Finish workout' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(FAILED)
+      return { programId, pushId, user, summary, visited }
+    }
+
+    /** Settles later, when the test says so. */
+    function gate() {
+      let pass = () => {}
+      let fail = () => {}
+      const opened = new Promise<void>((resolve, reject) => {
+        pass = resolve
+        fail = () => reject(new Error('QuotaExceededError'))
+      })
+      return { opened, pass: () => act(async () => pass()), fail: () => act(async () => fail()) }
+    }
+
+    async function confirmDiscard(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('button', { name: 'Workout menu' }))
+      await user.click(await screen.findByRole('button', { name: 'Discard workout' }))
+      const confirm = await screen.findByRole('dialog', { name: 'Discard this workout?' })
+      await user.click(within(confirm).getByRole('button', { name: 'Discard workout' }))
+    }
+
+    it.each([
+      { lands: 'the summary', lastOfTarget: false },
+      { lands: 'the program completion page', lastOfTarget: true },
+    ])('stays on the session with Retry, which lands once on $lands', async ({ lastOfTarget }) => {
+      const { programId, user, summary, visited } = await failFinish({ lastOfTarget })
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Your workout is still open. Your program is on the same day.',
+      )
+      expect(screen.queryByRole('button', { name: 'Finish workout' })).toBeNull()
+      expect(visited).toEqual([])
+
+      await user.click(screen.getByRole('button', { name: 'Retry finish' }))
+      await screen.findByText(lastOfTarget ? 'Program complete' : 'Workout summary')
+      expect(visited).toEqual([lastOfTarget ? `/programs/${programId}/complete` : summary])
+      expect(await status()).toBe('finished')
+    })
+
+    it('Retry asks before it drops a set unchecked after the failure', async () => {
+      const { user, visited } = await failFinish()
+      act(() => store().toggleComplete(setIds()[0], 'kg'))
+      await user.click(screen.getByRole('button', { name: 'Retry finish' }))
+      const confirm = await screen.findByRole('dialog', { name: 'Finish with 1 set not done?' })
+      expect(await status()).toBe('in_progress')
+      expect(visited).toEqual([])
+      await user.click(within(confirm).getByRole('button', { name: 'Finish workout' }))
+      expect(await screen.findByText('Workout summary')).toBeInTheDocument()
+    })
+
+    describe('Discard confirmed while the retried Finish is pending', () => {
+      /** Retry tapped with its commit parked. */
+      async function parkRetry() {
+        const failed = await failFinish()
+        const commit = gate()
+        const finish = workouts.finish
+        vi.spyOn(workouts, 'finish').mockImplementationOnce(async (id) => {
+          await commit.opened
+          return finish(id)
+        })
+        await failed.user.click(screen.getByRole('button', { name: 'Retry finish' }))
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          /Finishing this workout.*Keep this workout open\./,
+        )
+        expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+        return { ...failed, commit }
+      }
+
+      it('opens the summary when the finish commits', async () => {
+        const { programId, pushId, user, summary, visited, commit } = await parkRetry()
+        await confirmDiscard(user)
+        expect(visited).toEqual([])
+        await commit.pass()
+        expect(await screen.findByText('Workout summary')).toBeInTheDocument()
+        expect(visited).toEqual([summary])
+        expect(await status()).toBe('finished')
+        expect(await completedDays(programId)).toEqual([pushId])
+      })
+
+      it('opens the Workout tab when the finish fails and the discard goes through', async () => {
+        const { programId, user, visited, commit } = await parkRetry()
+        await confirmDiscard(user)
+        expect(visited).toEqual([])
+        await commit.fail()
+        expect(await screen.findByText('Workout tab')).toBeInTheDocument()
+        expect(visited).toEqual(['/workout'])
+        expect(await status()).toBe('discarded')
+        expect(await completedDays(programId)).toEqual([])
+      })
+
+      it('opens the Workout tab when the finish still waited for a set, so the discard ran first', async () => {
+        const { programId, user, visited } = await failFinish()
+        const write = gate()
+        const patchMany = sets.patchMany
+        const spy = vi.spyOn(sets, 'patchMany').mockImplementationOnce(async (entries) => {
+          await write.opened
+          return patchMany(entries)
+        })
+        logReps(setIds()[0], '9')
+        await waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
+        await user.click(screen.getByRole('button', { name: 'Retry finish' }))
+        await confirmDiscard(user)
+        expect(visited).toEqual([])
+        await write.pass()
+        expect(await screen.findByText('Workout tab')).toBeInTheDocument()
+        expect(visited).toEqual(['/workout'])
+        expect(await status()).toBe('discarded')
+        expect(await completedDays(programId)).toEqual([])
+      })
     })
   })
 

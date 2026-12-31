@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { db } from '@/db/ledger'
 import { resetDb } from '@/db/test-utils'
+import { programs } from '@/db/repos/programs'
 import { sets } from '@/db/repos/sets'
 import { workouts } from '@/db/repos/workouts'
 import { workoutExercises } from '@/db/repos/workoutExercises'
@@ -17,6 +18,8 @@ type Recovery = {
     edit: { label: string; workoutExerciseId: string | null; exerciseRef?: ExerciseRef }
   } | null
   retrySave: () => Promise<boolean>
+  /** A finish that failed (LG-075). */
+  finishIssue: 'failed' | 'retrying' | null
 }
 const store = () => useSessionStore.getState() as ReturnType<typeof useSessionStore.getState> & Recovery
 
@@ -80,6 +83,7 @@ const realAdd = sets.add
 const realAddWarmup = sets.addWarmup
 const realWorkoutNotes = workouts.setNotes
 const realDiscard = workouts.discard
+const realFinish = workouts.finish
 const realPause = workouts.pause
 const realLoadSession = workouts.loadSession
 const realInsert = workoutExercises.insert
@@ -1126,6 +1130,168 @@ describe('sessionStore - failed writes (LG-074)', () => {
           notes: 'abandoned',
         })
       })
+    })
+
+    describe('one finish at a time, which may fail (LG-075)', () => {
+      const program = async (id: string) => (await programs.get(id))!
+
+      /** Push in progress with its first set logged, checked and saved. */
+      async function startLogged(targetCycleCount?: number) {
+        const { draft, programId, pushId } = await seedProgram()
+        if (targetCycleCount) {
+          await programs.saveTree({ ...draft, isNew: false, targetCycleCount })
+          for (const day of draft.days.slice(1)) await programs.completeDay(programId, day.id)
+        }
+        await store().start(programId, pushId)
+        const [bench] = store().exercises
+        type(bench.sets[0].id, 'reps', '8')
+        store().toggleComplete(bench.sets[0].id, 'kg')
+        await store().flushNotes()
+        return { programId, pushId, workoutId: store().workout!.id }
+      }
+
+      /** Finish tapped, with its commit parked. */
+      async function parkFinish() {
+        const spy = vi.spyOn(workouts, 'finish')
+        const gate = hold(spy, realFinish)
+        const outcome = store()
+          .finish()
+          .catch(() => 'failed' as const)
+        await until(() => expect(spy).toHaveBeenCalledTimes(1))
+        return { spy, gate, outcome }
+      }
+
+      it('a failed program write keeps the workout open, and it can be finished after a reopen', async () => {
+        const { programId, pushId, workoutId } = await startLogged()
+        const { workout, exercises } = store()
+        const restEndsAt = useRestTimerStore.getState().endsAt
+        expect(restEndsAt).toBeTypeOf('number')
+
+        vi.spyOn(db.programs, 'update').mockRejectedValueOnce(quota())
+        await expect(store().finish()).rejects.toThrow('QuotaExceededError')
+        expect(await db.workouts.get(workoutId)).toMatchObject({ status: 'in_progress' })
+        expect(store().finishIssue).toBe('failed')
+        expect(store()).toMatchObject({ workout, exercises })
+        expect(useRestTimerStore.getState().endsAt).toBe(restEndsAt)
+
+        await coldReopen()
+        expect(store().workout?.id).toBe(workoutId)
+        expect(store().finishIssue).toBeNull()
+        expect(store().exercises[0].sets.map((row) => row.completedAt != null)).toEqual([true, false, false])
+        await store().finish()
+        expect((await db.workouts.toArray()).map((row) => row.status)).toEqual(['finished'])
+        expect((await program(programId)).completedDayIds).toEqual([pushId])
+      })
+
+      it('every tap on Finish shares one commit and its result', async () => {
+        const { programId } = await startLogged(1)
+        const spy = vi.spyOn(workouts, 'finish')
+        const gate = hold(spy, realFinish)
+        const taps = [store().finish(), store().finish()]
+        await until(() => expect(spy).toHaveBeenCalled())
+        taps.push(store().finish())
+        await ticks()
+        gate.pass()
+
+        expect(await Promise.all(taps)).toEqual(Array(3).fill({ targetReached: true }))
+        expect(spy).toHaveBeenCalledTimes(1)
+        expect(await program(programId)).toMatchObject({ completedDayIds: [], currentCycleIndex: 1 })
+      })
+
+      it('a discard waits for the finish that is committing and leaves it finished', async () => {
+        const { programId, pushId, workoutId } = await startLogged()
+        const { gate, outcome } = await parkFinish()
+        const discarded = store().discard()
+        await ticks()
+        expect((await db.workouts.get(workoutId))?.status).toBe('in_progress')
+
+        gate.pass()
+        await discarded
+        expect(await outcome).toEqual({ targetReached: false })
+        expect((await db.workouts.get(workoutId))?.status).toBe('finished')
+        expect((await program(programId)).completedDayIds).toEqual([pushId])
+        expect(store().workout).toBeNull()
+      })
+
+      it('a discard that waited for a finish that fails discards the workout', async () => {
+        const { programId, workoutId } = await startLogged()
+        const { gate, outcome } = await parkFinish()
+        const discarded = store().discard()
+        await ticks()
+        expect((await db.workouts.get(workoutId))?.status).toBe('in_progress')
+
+        gate.fail()
+        await discarded
+        expect(await outcome).toBe('failed')
+        expect((await db.workouts.get(workoutId))?.status).toBe('discarded')
+        expect((await program(programId)).completedDayIds ?? []).toEqual([])
+        expect(store()).toMatchObject({ workout: null, finishIssue: null })
+      })
+
+      // Pause and resume each need the other clock state to have an effect.
+      it.each(['running', 'paused'] as const)(
+        'no edit is accepted while the finish commits; after it fails, edits are saved by the next one (clock %s)',
+        async (clock) => {
+          const { workoutId } = await startLogged()
+          const [bench, fly] = store().exercises
+          const [first, second] = bench.sets
+          type(second.id, 'reps', '7')
+          if (clock === 'paused') store().pause()
+          await store().flushNotes()
+
+          const { gate, outcome } = await parkFinish()
+          const onScreen = () => JSON.stringify([store().workout, store().exercises])
+          const stored = () => Promise.all(db.tables.map((table) => table.toArray()))
+          const diskBefore = await stored()
+          const screenBefore = onScreen()
+          const CURL: ExerciseRef = { source: 'db', exerciseId: 'curl' }
+          const edits: Record<string, () => unknown> = {
+            pause: () => store().pause(),
+            resume: () => store().resume(),
+            setWorkoutNote: () => store().setWorkoutNote('dropped'),
+            setExerciseNote: () => store().setExerciseNote(bench.exercise.id, 'dropped'),
+            setRir: () => store().setRir(first.id, 3, false),
+            padKey: () => type(first.id, 'reps', '5'),
+            toggleWarmup: () => store().toggleWarmup(bench.warmups[0].id, 'kg'),
+            setWarmupCount: () => store().setWarmupCount(bench.exercise.id, 4, 'kg'),
+            toggleComplete: () => store().toggleComplete(second.id, 'kg'),
+            addSet: () => store().addSet(bench.exercise.id),
+            setUnilateral: () => store().setUnilateral(bench.exercise.id, true),
+            removeSet: () => store().removeSet(bench.sets[2].id),
+            swap: () => store().swap(fly.exercise.id, CURL, 'keep'),
+            addExercises: () => store().addExercises([CURL], { kind: 'end' }),
+            removeExercise: () => store().removeExercise(fly.exercise.id),
+          }
+          const accepted: string[] = []
+          for (const [name, edit] of Object.entries(edits)) {
+            const before = onScreen()
+            let answer: unknown
+            void Promise.resolve(edit()).then((value) => (answer = value))
+            await ticks()
+            if (onScreen() !== before) accepted.push(name)
+            if (name === 'swap' || name === 'addExercises') expect.soft(answer, name).toBe(false)
+          }
+          expect(accepted).toEqual([])
+          expect(await stored()).toEqual(diskBefore)
+
+          gate.fail()
+          expect(await outcome).toBe('failed')
+          expect(store().finishIssue).toBe('failed')
+          // Nor was one queued for later.
+          await store().flushNotes()
+          expect(onScreen()).toBe(screenBefore)
+          expect(await stored()).toEqual(diskBefore)
+
+          type(second.id, 'reps', '9')
+          store().toggleComplete(second.id, 'kg')
+          store().setWorkoutNote('kept')
+          await store().finish()
+          const finished = await workouts.loadSession(workoutId)
+          expect(finished?.workout).toMatchObject({ status: 'finished', notes: 'kept' })
+          expect(finished?.exercises[0].sets.map((row) => row.reps)).toEqual([8, 9])
+          expect(store().finishIssue).toBeNull()
+        },
+      )
     })
   })
 

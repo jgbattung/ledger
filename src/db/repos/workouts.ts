@@ -377,19 +377,21 @@ export const workouts = {
   },
 
   /**
-   * Finishes a workout: unchecked sets are soft-deleted, exercises are kept,
-   * then the program day is ticked via `programs.completeDay` OUTSIDE this
-   * transaction (the programs repo never shares one with workout tables). A
-   * deleted program or removed day is not an error for the workout.
+   * Finishes the workout and ticks its program day in one transaction: both are
+   * stored or neither. Unchecked sets are dropped. A repeat on a finished
+   * workout writes nothing; a discarded one is rejected. A removed day or
+   * program does not stop the finish.
    * `targetReached` is true when this finish completed the program's target.
    */
   async finish(id: string): Promise<{ targetReached: boolean }> {
-    const workout = await db.transaction(
+    return db.transaction(
       'rw',
-      [db.workouts, db.workoutExercises, db.sets, db.syncState],
+      [db.workouts, db.workoutExercises, db.sets, db.programs, db.programDays, db.syncState],
       async () => {
         const row = await db.workouts.get(id)
         if (!row || row.deletedAt != null) throw new Error('Workout not found')
+        if (row.status === 'finished') return { targetReached: false }
+        if (row.status === 'discarded') throw new Error('Workout was discarded')
         const timestamp = now()
         const exercises = await db.workoutExercises.where('workoutId').equals(id).toArray()
         for (const exercise of exercises) {
@@ -411,19 +413,24 @@ export const workouts = {
           }),
         })
         await markDirty('workouts', id)
-        return row
+
+        const { programId, programDayId } = row
+        if (programId && programDayId) {
+          const program = await db.programs.get(programId)
+          const day = await db.programDays.get(programDayId)
+          if (
+            program &&
+            program.deletedAt == null &&
+            day &&
+            day.deletedAt == null &&
+            day.programId === programId
+          ) {
+            return programs.completeDay(programId, programDayId)
+          }
+        }
+        return { targetReached: false }
       },
     )
-
-    if (workout.programId && workout.programDayId) {
-      try {
-        return await programs.completeDay(workout.programId, workout.programDayId)
-      } catch (error) {
-        const message = error instanceof Error ? error.message : ''
-        if (message !== 'Program not found' && message !== 'Day not found') throw error
-      }
-    }
-    return { targetReached: false }
   },
 
   /**
@@ -501,8 +508,13 @@ export const workouts = {
     })
   },
 
-  /** Abandons the workout. Never ticks the program day. */
+  /** Abandons an in-progress workout. No write otherwise. Never ticks the program day. */
   async discard(id: string): Promise<void> {
-    await baseRepo.update(id, { status: 'discarded' })
+    await db.transaction('rw', db.workouts, db.syncState, async () => {
+      const row = await db.workouts.get(id)
+      if (!row || row.deletedAt != null || row.status !== 'in_progress') return
+      await db.workouts.update(id, { status: 'discarded', updatedAt: now() })
+      await markDirty('workouts', id)
+    })
   },
 }

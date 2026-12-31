@@ -26,14 +26,21 @@ export default defineConfig({
     {
       name: 'mobile-chrome',
       use: { ...galaxyS23Ultra },
-      testIgnore: ['offline.spec.ts', '*.offline.spec.ts', '*.visual.spec.ts', '*.desktop.spec.ts'],
+      testIgnore: ['offline.spec.ts', '*.offline.spec.ts', '*.visual.spec.ts', '*.desktop.spec.ts', '*.upgrade.spec.ts'],
       grepInvert: /@visual/,
     },
     {
       name: 'desktop-chrome',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: ['offline.spec.ts', '*.offline.spec.ts', '*.visual.spec.ts'],
+      testIgnore: ['offline.spec.ts', '*.offline.spec.ts', '*.visual.spec.ts', '*.upgrade.spec.ts'],
       grepInvert: /@visual/,
+    },
+    {
+      name: 'upgrade-chrome',
+      use: { ...galaxyS23Ultra },
+      testMatch: '*.upgrade.spec.ts',
+      retries: 0,
+      timeout: 480_000,
     },
     {
       name: 'offline-chrome',

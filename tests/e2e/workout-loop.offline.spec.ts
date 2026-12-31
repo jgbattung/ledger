@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { fillAllSets, goOffline, readStore, seedActiveProgram, doneFromSummary } from './workout-loop-helpers';
+import { logFirstSet, finishPartial, fillAllSets, goOffline, readStore, seedActiveProgram, doneFromSummary } from './workout-loop-helpers';
 
 // Offline is the normal state in the gym: the whole program workout loop must
 // run with the network off. Runs against `vite preview` of the prod build
@@ -14,25 +14,7 @@ test('the program workout loop runs end to end while offline', async ({ page, co
   await page.getByRole('button', { name: 'Start workout' }).click();
   await expect(page).toHaveURL(/\/session$/);
 
-  // Log set 1 with the pad and check it.
-  const pad = page.getByRole('group', { name: 'Number pad' });
-  await page.getByRole('button', { name: 'Set 1 weight in kilograms' }).click();
-  await pad.getByRole('button', { name: '6', exact: true }).click();
-  await pad.getByRole('button', { name: '0', exact: true }).click();
-  await pad.getByRole('button', { name: 'Next', exact: true }).click();
-  await pad.getByRole('button', { name: '8', exact: true }).click();
-  await page.getByRole('button', { name: 'Hide keypad' }).click();
-  await page.getByRole('checkbox', { name: 'Mark set 1 done' }).click();
-  await expect(page.getByRole('checkbox', { name: 'Mark set 1 not done' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  // Writes go through to IndexedDB in the background; wait for the stamp.
-  await expect
-    .poll(async () =>
-      (await readStore<{ completedAt?: number }>(page, 'sets')).some((s) => s.completedAt != null),
-    )
-    .toBe(true);
+  await logFirstSet(page);
 
   // An offline reload keeps the workout.
   await page.reload();
@@ -40,12 +22,7 @@ test('the program workout loop runs end to end while offline', async ({ page, co
   await expect(page.getByRole('checkbox', { name: 'Mark set 1 not done' })).toBeVisible();
 
   // Finish (unchecked sets are dropped), then Done from the summary to the Dashboard, still offline.
-  await page.getByRole('button', { name: 'Workout menu' }).click();
-  await page.getByRole('button', { name: 'Finish workout' }).click();
-  await page
-    .getByRole('dialog', { name: /Finish with \d+ sets not done\?/ })
-    .getByRole('button', { name: 'Finish workout' })
-    .click();
+  await finishPartial(page);
   await doneFromSummary(page);
   await expect(page.getByRole('heading', { level: 2, name: 'Pull A' })).toBeVisible();
 

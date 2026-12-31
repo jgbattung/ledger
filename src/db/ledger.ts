@@ -15,6 +15,31 @@ import type {
   WorkoutExercise,
 } from '@/db/types'
 
+const SCHEMA_VERSION = 1
+// Dexie reserves ten native versions per logical schema version.
+export const NATIVE_VERSION = SCHEMA_VERSION * 10
+
+// Dexie retries VersionError without a version, then may patch the installed
+// schema. Pin the actual open even if another tab upgraded after discovery.
+const installedStorage = {
+  open(name: string, version?: number) {
+    if (version !== NATIVE_VERSION) {
+      throw new DOMException('Unsupported database version', 'InvalidStateError')
+    }
+    const request = indexedDB.open(name, version)
+    request.addEventListener('upgradeneeded', (event) => {
+      // Only a fresh install is authorized to create the launch schema.
+      if (event.oldVersion !== 0) {
+        event.stopImmediatePropagation()
+        request.transaction!.abort()
+      }
+    })
+    return request
+  },
+  databases: () => indexedDB.databases(),
+  deleteDatabase: (name: string) => indexedDB.deleteDatabase(name),
+}
+
 /**
  * The `ledger` Dexie database. Schema v1 declares every table from PRD
  * §3.2-3.12 plus the local-only `syncState` outbox (§3.14). `exercises`
@@ -38,8 +63,8 @@ export class Ledger extends Dexie {
   syncState!: Table<SyncStateRow, [string, string]>
 
   constructor() {
-    super('ledger')
-    this.version(1).stores({
+    super('ledger', { indexedDB: installedStorage })
+    this.version(SCHEMA_VERSION).stores({
       customExercises: 'id, deletedAt',
       exerciseMeta: 'id, [source+exerciseId], deletedAt',
       programs: 'id, deletedAt',

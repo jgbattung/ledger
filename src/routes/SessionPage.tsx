@@ -4,6 +4,7 @@ import { format } from 'date-fns'
 import { ExerciseFocus } from '@/components/session/ExerciseFocus'
 import { ExerciseStrip } from '@/components/session/ExerciseStrip'
 import { FinishBar } from '@/components/session/FinishBar'
+import { FinishRecoveryCard } from '@/components/session/FinishRecoveryCard'
 import { SessionNumberPad } from '@/components/session/SessionNumberPad'
 import { RestTimerSheet } from '@/components/session/RestTimerSheet'
 import { SaveRecoveryCard } from '@/components/session/SaveRecoveryCard'
@@ -34,6 +35,7 @@ export function SessionPage() {
   const pad = useSessionStore((state) => state.pad)
   const openSwipeSetId = useSessionStore((state) => state.openSwipeSetId)
   const unsaved = useSessionStore((state) => state.saveIssue != null)
+  const finishFailed = useSessionStore((state) => state.finishIssue != null)
   const goBack = useGoBack()
   const navigate = useNavigate()
   // Which way the content slides: the strip order decides (later = from the right).
@@ -47,11 +49,11 @@ export function SessionPage() {
     })
   }
   const scrollRef = useRef<HTMLDivElement>(null)
-  // Where to land once the store clears: set before finishing or discarding so
-  // the redirect below does not win with its default.
+  // Where to land once the store clears: set only by a finish that closed the
+  // workout. Every other way out takes the redirect's default.
   const leaveTo = useRef<{ to: string; state?: unknown } | null>(null)
   // True from the Finish tap until the store has answered: the cleared store
-  // must not redirect before we know whether the target was reached.
+  // must not redirect before we know where this finish leads.
   const finishing = useRef(false)
   const [, settleFinish] = useState(0)
 
@@ -112,21 +114,23 @@ export function SessionPage() {
   const allDone = allSets.length > 0 && unchecked === 0
 
   const finish = async () => {
-    // Finish lands on the workout's summary; replace keeps Back from returning to /session.
-    leaveTo.current = { to: workoutPath(workout.id), state: { fromFinish: true } }
     const programId = workout.programId
     finishing.current = true
     try {
       const result = await useSessionStore.getState().finish()
-      // Crossing the target opens the completion page; its Close lands on the summary as Finish opens it.
-      if (result?.targetReached && programId) {
-        leaveTo.current = {
-          to: programCompletePath(programId),
-          state: { returnTo: workoutPath(workout.id), returnState: { fromFinish: true } },
-        }
+      // Finish lands on the workout's summary; replace keeps Back from returning to /session.
+      // Crossing the target opens the completion page; its Close lands on that summary.
+      if (result) {
+        leaveTo.current =
+          result.targetReached && programId
+            ? {
+                to: programCompletePath(programId),
+                state: { returnTo: workoutPath(workout.id), returnState: { fromFinish: true } },
+              }
+            : { to: workoutPath(workout.id), state: { fromFinish: true } }
       }
     } catch {
-      leaveTo.current = null
+      // The workout stays open: the card for the failed save or finish says why.
     } finally {
       finishing.current = false
       settleFinish((n) => n + 1)
@@ -139,13 +143,13 @@ export function SessionPage() {
     else void finish()
   }
   const discard = async () => {
-    leaveTo.current = { to: '/workout' }
     try {
       await useSessionStore.getState().discard()
     } catch {
-      leaveTo.current = null
+      // The workout stays open.
     }
   }
+  const recoveryClass = cn('px-4 pt-2.5 pb-3', !pad && 'pb-[calc(env(safe-area-inset-bottom)+0.75rem)]')
 
   return (
     <div className="flex h-full flex-col">
@@ -191,11 +195,11 @@ export function SessionPage() {
           </div>
         ) : null}
       </div>
-      <SaveRecoveryCard
-        className={cn('px-4 pt-2.5 pb-3', !pad && 'pb-[calc(env(safe-area-inset-bottom)+0.75rem)]')}
-      />
+      <SaveRecoveryCard className={recoveryClass} />
+      {/* A failed save blocks Finish, so its card goes first. */}
+      {!unsaved ? <FinishRecoveryCard className={recoveryClass} onRetry={requestFinish} /> : null}
       <SessionNumberPad />
-      {allDone && !pad && !unsaved ? <FinishBar onFinish={requestFinish} /> : null}
+      {allDone && !pad && !unsaved && !finishFailed ? <FinishBar onFinish={requestFinish} /> : null}
 
       <RestTimerSheet open={restOpen} onOpenChange={setRestOpen} />
       {moreEntry ? (

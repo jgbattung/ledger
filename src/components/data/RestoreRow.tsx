@@ -6,7 +6,12 @@ import { ConfirmSheet } from '@/components/ui/confirm-sheet'
 import { FieldError } from '@/components/ui/field-error'
 import { APP_NAME } from '@/config/app'
 import { BackupFileError, backupCounts, parseBackup, type BackupCounts } from '@/db/backup/backupFile'
-import { dataTransfer, WorkoutInProgressError, type BackupSnapshot } from '@/db/repos'
+import {
+  dataTransfer,
+  WorkoutInProgressError,
+  type BackupSnapshot,
+  type DestinationState,
+} from '@/db/repos'
 import { useInProgressWorkout } from '@/stores/useInProgressWorkout'
 
 const COUNT_LABELS: [keyof BackupCounts, string][] = [
@@ -31,8 +36,10 @@ export function RestoreRow() {
   const { workout } = useInProgressWorkout()
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  /** Set while the preview is open. */
-  const [snapshot, setSnapshot] = useState<BackupSnapshot | null>(null)
+  /** Set while the preview is open, with the state of the phone it was opened on. */
+  const [pick, setPick] = useState<{ snapshot: BackupSnapshot; expected: DestinationState } | null>(
+    null,
+  )
   /** Kept after closing, so the sheet keeps its content while it slides out. */
   const [preview, setPreview] = useState<{ exportedAt: number; counts: BackupCounts } | null>(null)
   const [restoring, setRestoring] = useState(false)
@@ -54,11 +61,12 @@ export function RestoreRow() {
     setOpening(true)
     try {
       const parsed = parseBackup(await file.text(), dataTransfer.schema())
+      const { state } = await dataTransfer.inspectDestination()
       // The sheet returns focus to whatever had it, so the row needs it back first.
       flushSync(() => setOpening(false))
       rowRef.current?.focus()
       setPreview({ exportedAt: parsed.exportedAt, counts: backupCounts(parsed) })
-      setSnapshot(parsed)
+      setPick({ snapshot: parsed, expected: state })
     } catch (cause) {
       setError(cause instanceof BackupFileError ? REFUSALS[cause.kind] : "Couldn't open that file. Try again.")
       setOpening(false)
@@ -66,11 +74,11 @@ export function RestoreRow() {
   }
 
   const restore = async () => {
-    if (!snapshot || pendingRef.current) return
+    if (!pick || pendingRef.current) return
     pendingRef.current = true
     setRestoring(true)
     try {
-      await dataTransfer.restoreSnapshot(snapshot)
+      await dataTransfer.restoreSnapshot(pick.snapshot, pick.expected)
       // Still pending: the page is going away. Never reload after a failure.
       window.location.reload()
     } catch (cause) {
@@ -79,7 +87,7 @@ export function RestoreRow() {
           ? WORKOUT_IN_PROGRESS
           : "Couldn't restore this backup. Your data wasn't changed.",
       )
-      setSnapshot(null)
+      setPick(null)
       setRestoring(false)
       pendingRef.current = false
     }
@@ -113,9 +121,9 @@ export function RestoreRow() {
       <FieldError message={error} alert className="mt-0 pb-3" />
 
       <ConfirmSheet
-        open={snapshot !== null}
+        open={pick !== null}
         onOpenChange={(open) => {
-          if (!open && !pendingRef.current) setSnapshot(null)
+          if (!open && !pendingRef.current) setPick(null)
         }}
         title="Restore this backup?"
         description={

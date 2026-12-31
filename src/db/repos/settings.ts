@@ -1,8 +1,20 @@
 import { db } from '@/db/ledger'
 import { now } from '@/db/ids'
-import { SETTINGS_ID } from '@/db/repos/settingsRow'
+import { DEFAULT_SETTINGS, SETTINGS_ID } from '@/db/repos/settingsRow'
 import { ensureSettingsRow, markDirty } from '@/db/repos/syncState'
 import type { Settings } from '@/db/types'
+
+/** True when a preference or the dashboard layout was changed from the defaults. */
+export function isCustomized(row: Settings): boolean {
+  const ignored = ['id', 'backup', 'sync']
+  return (
+    row.dashboardCustomizedAt !== undefined ||
+    Object.entries(DEFAULT_SETTINGS).some(
+      ([key, value]) =>
+        !ignored.includes(key) && JSON.stringify(row[key as keyof Settings]) !== JSON.stringify(value),
+    )
+  )
+}
 
 /** Changes `backup` on the freshly read row, so another tab's value survives. */
 function patchBackup(

@@ -20,7 +20,7 @@ function verdict(text: string): unknown {
     return 'accepted'
   } catch (error) {
     if (!(error instanceof BackupFileError)) throw error
-    return (error as BackupFileError & { kind?: string }).kind
+    return error.kind
   }
 }
 const verdictOf = (file: unknown) => verdict(JSON.stringify(file))
@@ -403,7 +403,7 @@ describe('parseBackup, field by field', () => {
       ['settings', 'settings', 'dashboardWidgets.0.type'],
     ]
     const accepted = choices.filter(
-      ([table, id, path]) => stillAccepted(table, id, [path], (parent, key) => (parent[key] = 'other')).length > 0,
+      ([table, id, path]) => stillAccepted(table, id, [path], (parent, key) => (parent[key] = 'unlisted')).length > 0,
     )
     expect(accepted).toEqual([])
   })

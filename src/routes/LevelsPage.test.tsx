@@ -433,7 +433,7 @@ describe('Levels', () => {
 
     await user.click(screen.getByRole('link', { name: 'Workout' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Workout' })).toBeInTheDocument()
-    await workouts.discard(`w${in2026(12, 15)}`)
+    await workouts.softDelete(`w${in2026(12, 15)}`)
     await seedFinishedWorkout(in2026(12, 17), { 'barbell-bench-press': 1 })
     await user.click(screen.getByRole('link', { name: 'Levels' }))
 

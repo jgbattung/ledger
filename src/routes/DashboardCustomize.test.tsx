@@ -204,14 +204,14 @@ describe('Choosing the exercise', () => {
     expect(await settings.getOrInit()).toEqual(before)
   })
 
-  it('no longer offers an exercise whose only workout was discarded since the last visit', async () => {
+  it('no longer offers an exercise whose only workout was removed since the last visit', async () => {
     const { user } = await openCustomize()
     await addExercise(user)
     await waitFor(() => expect(choices()).toHaveLength(2))
     await press(user, 'Back')
     await screen.findByRole('button', { name: 'Done' })
 
-    await workouts.discard(`w${in2026(12, 15)}`)
+    await workouts.softDelete(`w${in2026(12, 15)}`)
     await addExercise(user)
     await waitFor(() => expect(choices()).toEqual([expect.stringMatching(/^Barbell Bench Press/)]))
   })

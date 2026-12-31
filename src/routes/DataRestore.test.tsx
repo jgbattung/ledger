@@ -138,7 +138,7 @@ describe('Restore from backup on a phone with data', () => {
     await user.click(kept)
     const confirm = await findSheet(CONFIRM)
     expect(button(confirm, 'Replace my data')).toBeEnabled()
-    // So a double tap on "I kept the file" cannot replace anything.
+    // So a second Enter cannot replace anything. The e2e spec covers a double tap.
     await waitFor(() => expect(button(confirm, 'Cancel')).toHaveFocus())
   })
 

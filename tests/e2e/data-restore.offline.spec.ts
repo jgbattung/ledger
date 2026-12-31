@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { confirmRestore, pickBackup, restore, saveSafetyCopy } from './backup-helpers';
+import { confirmRestore, downloadBackup, pickBackup, restore, saveSafetyCopy } from './backup-helpers';
 import { provision, snapshot } from './launch-storage';
 import { renameDay } from './program-builder-helpers';
 import { goOffline } from './workout-loop-helpers';
@@ -52,6 +52,38 @@ test('a restore replaces everything offline, reloads once and says so once', asy
   await workoutBar.click();
   await expect(page.getByRole('checkbox', { name: 'Mark set 1 not done' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Mark set 2 done' })).not.toBeChecked();
+});
+
+test('a second tap on "I kept the file" does not press "Replace my data" under it', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await provision(page, JSON.parse(launch('schema')), JSON.parse(launch('finished.db')));
+  await goOffline(page, context);
+  await page.goto('/more/data');
+  await pickBackup(page, launch('paused'));
+  await expect(page.getByRole('dialog', { name: 'Save your current data first' })).toBeVisible();
+  await downloadBackup(page);
+  const before = await snapshot(page);
+  const middleOf = async (name: string) => {
+    const { x, y, width, height } = (await page.getByRole('button', { name }).boundingBox())!;
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+  };
+  const point = await middleOf('I kept the file');
+  // Holds the button's guard open, so a slow machine cannot outlast it.
+  const hold = await page.addStyleTag({ content: 'button { animation-play-state: paused !important; }' });
+
+  await page.touchscreen.tap(point.x, point.y);
+  const sheet = page.getByRole('dialog', { name: 'Restore this file?' });
+  await expect(sheet).toBeVisible();
+  // The new sheet has slid in and its button is where the finger is.
+  await expect.poll(() => middleOf('Replace my data')).toEqual(point);
+  await page.touchscreen.tap(point.x, point.y);
+
+  await expect(sheet.getByRole('button', { name: 'Replace my data' })).toBeEnabled();
+  expect(await snapshot(page)).toEqual(before);
+
+  await hold.evaluate((style) => (style as Element).remove());
+  await confirmRestore(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Backup restored' })).toBeVisible();
 });
 
 test.describe('a change in a second tab after the preview', () => {

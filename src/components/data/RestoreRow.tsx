@@ -1,7 +1,8 @@
-import { useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { format } from 'date-fns'
 import { ChevronRight } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { ConfirmSheet } from '@/components/ui/confirm-sheet'
 import { FieldError } from '@/components/ui/field-error'
@@ -60,6 +61,12 @@ export function RestoreRow() {
   const { workout } = useInProgressWorkout()
   const [opening, setOpening] = useState(false)
   const [outcome, setOutcome] = useState<keyof typeof FAILURES | null>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  /** Set by the restore that reloaded the page, and read once. */
+  const [restored, setRestored] = useState<number | null>(
+    () => location.state?.restoredWorkouts ?? null,
+  )
   /** The open sheet. */
   const [step, setStep] = useState<'protect' | 'confirm' | null>(null)
   /** Kept after closing, so a sheet keeps its content while it slides out. */
@@ -85,8 +92,14 @@ export function RestoreRow() {
     if (!flowRef.current) rowRef.current?.focus()
   }
 
+  useEffect(() => {
+    // Cleared so that another reload does not say it again.
+    if (restored !== null) void navigate('.', { replace: true, state: null })
+  }, [restored, navigate])
+
   const pickFile = () => {
     setOutcome(null)
+    setRestored(null)
     if (workout) setOutcome('workout')
     else inputRef.current?.click()
   }
@@ -130,14 +143,18 @@ export function RestoreRow() {
     setRestoring(true)
     try {
       await dataTransfer.restoreSnapshot(flow.snapshot, flow.previewed)
-      // Still restoring: the page is going away. Never reload after a failure.
-      window.location.reload()
     } catch (cause) {
       restoringRef.current = false
       setRestoring(false)
       if (cause instanceof WorkoutInProgressError) endFlow('workout')
       else endFlow(cause instanceof StaleRestoreError ? 'stale' : 'failed')
+      return
     }
+    // Still restoring: the page is going away. Never reload after a failure. The
+    // count travels in the history entry, which outlives the reload.
+    const restoredWorkouts = backupCounts(flow.snapshot).workouts
+    await navigate('.', { replace: true, state: { restoredWorkouts } })
+    window.location.reload()
   }
 
   const counts = preview && (
@@ -183,6 +200,20 @@ export function RestoreRow() {
           action="Back"
           onClose={() => {
             setOutcome(null)
+            rowRef.current?.focus()
+          }}
+        />
+      )}
+
+      {restored !== null && (
+        <Notice
+          role="status"
+          title="Backup restored"
+          text={`${restored.toLocaleString('en-US')} ${restored === 1 ? 'workout' : 'workouts'} restored.`}
+          action="Done"
+          focusAction
+          onClose={() => {
+            setRestored(null)
             rowRef.current?.focus()
           }}
         />
@@ -289,19 +320,26 @@ function Notice({
   title,
   text,
   action,
+  focusAction,
   onClose,
 }: {
   role: 'alert' | 'status'
   title: string
   text: string
   action: string
+  focusAction?: boolean
   onClose: () => void
 }) {
   return (
     <div role={role} className="pt-1 pb-3">
       <p className="text-base font-semibold">{title}</p>
       <p className="mt-0.5 text-sm text-muted-foreground">{text}</p>
-      <Button type="button" className="mt-3 h-12 w-full text-base" onClick={onClose}>
+      <Button
+        type="button"
+        autoFocus={focusAction}
+        className="mt-3 h-12 w-full text-base"
+        onClick={onClose}
+      >
         {action}
       </Button>
     </div>

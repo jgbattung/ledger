@@ -153,7 +153,11 @@ test('an installed update waits and recovers a workout offline and from file', a
     expect(finished.programs).toMatchObject([{
       id: workout.programId, completedDayIds: [workout.programDayId], currentDayIndex: 1, currentCycleIndex: 1,
     }]);
-    expect(finished.settings).toEqual(active.settings);
+    // Finishing moves the local revision and no preference.
+    const { device, ...settings } = finished.settings[0];
+    expect(device).toEqual({ generation: expect.any(String), revision: expect.any(Number) });
+    const { device: _device, ...activeSettings } = active.settings[0];
+    expect(settings).toEqual(activeSettings);
     events.push(`Finished ${workout.id} once, set ${checked.id}, 60 kg × 8, cycle 2 of 4, Pull A next`);
     await cold.goto('/more/data');
     const backup = await downloadBackup(cold);
@@ -175,9 +179,8 @@ test('an installed update waits and recovers a workout offline and from file', a
     for (const table of ['programs', 'programDays', 'programExercises', 'workouts', 'workoutExercises', 'sets']) {
       expect(restored[table]).toEqual(finished[table]);
     }
-    const settings = finished.settings[0];
     expect(restored.settings).toEqual([{
-      ...settings, backup: { ...settings.backup, lastExportAt: JSON.parse(backup).exportedAt },
+      ...settings, backup: {}, device: { generation: expect.any(String), revision: 0 },
       sync: { ...settings.sync, lastPulledAt: {} },
     }]);
     events.push('Independent profile restored matching history, settings, program, exercises and sets');

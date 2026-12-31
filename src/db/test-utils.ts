@@ -13,8 +13,8 @@ export async function resetDb(): Promise<void> {
 }
 
 /** The tables of the transactions that the recovery tests hold. */
-export const FINISH_SCOPE = ['workouts', 'workoutExercises', 'sets', 'programs', 'programDays', 'syncState']
-export const SET_WRITE_SCOPE = ['sets', 'syncState']
+export const FINISH_SCOPE = ['workouts', 'workoutExercises', 'sets', 'programs', 'programDays', 'settings', 'syncState']
+export const SET_WRITE_SCOPE = ['sets', 'settings', 'syncState']
 
 /**
  * Keeps the next Dexie transaction over exactly these tables from starting
@@ -44,7 +44,8 @@ const ref = { source: 'db', exerciseId: 'bench-press' }
 
 /**
  * Rows for every user table except settings, in key order. The photo has no
- * image: fake-indexeddb cannot store a Blob (the offline e2e spec covers that).
+ * image, because fake-indexeddb cannot store a Blob in jsdom, so these rows are
+ * not a valid backup. `src/test/launchBackups.ts` has valid ones.
  */
 export const STORED_ROWS = {
   customExercises: [

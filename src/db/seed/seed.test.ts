@@ -29,6 +29,17 @@ import type { Program } from '@/db/types'
 
 const ANCHOR = new Date(2026, 10, 10, 15, 0).getTime()
 
+const DEFAULT_PREFERENCES = {
+  id: 'settings',
+  defaultRir: 0,
+  defaultRestSeconds: 180,
+  defaultWarmupSetCount: 2,
+  unit: 'kg',
+  theme: 'system',
+  weekStartsOn: 'mon',
+  dashboardWidgets: [],
+}
+
 async function programByName(name: string): Promise<Program> {
   const found = (await db.programs.toArray()).find((program) => program.name === name)
   if (!found) throw new Error(`No program named ${name}`)
@@ -380,9 +391,9 @@ describe('seedDatabase supporting data', () => {
     for (const row of meta) expect(row.lastUsed?.unit).toBe('kg')
   })
 
-  it('does not write a settings row', async () => {
+  it('writes no preferences: the settings row holds the defaults', async () => {
     await seedDatabase(ANCHOR)
-    expect(await db.settings.count()).toBe(0)
+    expect(await db.settings.toArray()).toMatchObject([DEFAULT_PREFERENCES])
   })
 
   it('marks every seeded record dirty in syncState', async () => {
@@ -542,12 +553,13 @@ describe('ensureSeeded', () => {
       currentCycleIndex: 0,
     })
     await settings.getOrInit()
+    await settings.update({ unit: 'lb' })
     const outboxBefore = await db.syncState.count()
 
     await ensureSeeded({ fresh: true, runId: 'run-2' })
     const names = (await db.programs.toArray()).map((p) => p.name).sort()
     expect(names).toEqual([ARCHIVED_NAME, DRAFT_NAME, FBEOD_NAME, PPL_NAME].sort())
-    expect(await db.settings.count()).toBe(0)
+    expect(await db.settings.toArray()).toMatchObject([DEFAULT_PREFERENCES])
     // Only the new seed's marks remain, so the outbox does not grow per restart.
     expect(await db.syncState.count()).toBeLessThan(outboxBefore)
   })

@@ -36,7 +36,8 @@ describe('syncState outbox helpers', () => {
     await markDirty('sets', 'shared-id')
     await markDirty('workouts', 'shared-id')
 
-    expect(await db.syncState.count()).toBe(2)
+    const marked = (await db.syncState.toArray()).filter((row) => row.recordId === 'shared-id')
+    expect(marked.map((row) => row.table)).toEqual(['sets', 'workouts'])
   })
 
   it('clearDirty removes the outbox row for a record', async () => {

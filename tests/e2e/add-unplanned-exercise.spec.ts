@@ -54,12 +54,6 @@ async function logSet(page: Page, n: number, weight: string, reps: string) {
 }
 
 /** Finishes from the menu, confirming the unchecked-sets prompt when it shows. */
-async function finishFromMenu(page: Page) {
-  await tapFinishFromMenu(page);
-  await doneFromSummary(page);
-}
-
-/** The same, staying on the summary. */
 async function tapFinishFromMenu(page: Page) {
   await page.getByRole('button', { name: 'Workout menu' }).click();
   await page.getByRole('button', { name: 'Finish workout' }).click();

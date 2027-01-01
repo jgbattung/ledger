@@ -46,6 +46,8 @@ export type SaveEdit = {
   exerciseRef?: ExerciseRef
 }
 
+type FinishResult = Awaited<ReturnType<typeof workouts.finish>>
+
 /** Thrown by `finish` while an edit is not saved. */
 export class UnsavedEditsError extends Error {
   constructor() {
@@ -116,12 +118,13 @@ type SessionState = {
   resume: () => void
   /**
    * Finishes the workout; calls made while one runs share it. `targetReached`:
-   * this finish completed the program's target cycle count. `null`: it did not
+   * this finish completed the program's target cycle count. `programChanges`:
+   * what the workout changed in its program day. `null`: it did not
    * close the workout, because there was none or it left the store first.
    * Rejects with UnsavedEditsError while an edit is not saved, and when the
    * commit fails, which sets `finishIssue`.
    */
-  finish: () => Promise<{ targetReached: boolean } | null>
+  finish: () => Promise<FinishResult | null>
   discard: () => Promise<void>
   reset: () => void
 }
@@ -164,7 +167,7 @@ const flushes = new Set<Promise<void>>()
 let failures: { entries: Entry[]; error: unknown }[] = []
 let failedEntry: Entry | null = null
 let retrying: Promise<boolean> | null = null
-let finishRun: Promise<{ targetReached: boolean } | null> | null = null
+let finishRun: Promise<FinishResult | null> | null = null
 /** The finish commit or the discard, while one runs: no other write starts. */
 let closing: Promise<unknown> | null = null
 /** True while the finish commits: an edit accepted now would be lost on success. */
@@ -907,7 +910,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     return enqueue(edit, () => insertWarmups(edit, warmups), { warmups })
   }
 
-  const runFinish = async (): Promise<{ targetReached: boolean } | null> => {
+  const runFinish = async (): Promise<FinishResult | null> => {
     const workout = get().workout
     if (!workout) return null
     const started = generation
@@ -937,7 +940,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     closing = commit
     committing = true
     set({ pad: null })
-    let result: { targetReached: boolean }
+    let result: FinishResult
     try {
       result = await commit
     } catch (error) {
@@ -1402,7 +1405,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
     finish() {
       if (finishRun) return finishRun
-      const run: Promise<{ targetReached: boolean } | null> = runFinish().finally(() => {
+      const run: Promise<FinishResult | null> = runFinish().finally(() => {
         if (finishRun === run) finishRun = null
       })
       finishRun = run

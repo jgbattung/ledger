@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ChevronRight, Plus } from 'lucide-react'
 import { entryDate, entryTime, RANGES, withinDays, type Range } from '@/body/bodyweight'
 import { useBodyweight } from '@/body/useBodyweight'
@@ -7,6 +7,7 @@ import { BodyweightChart } from '@/components/body/BodyweightChart'
 import { BodyweightSheet } from '@/components/body/BodyweightSheet'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { now } from '@/db/ids'
+import type { BodyMetric } from '@/db/types'
 import { cn } from '@/lib/utils'
 import { useSettings } from '@/settings/SettingsProvider'
 import { formatWeight, unitLabel } from '@/workouts/units'
@@ -16,7 +17,12 @@ export function BodyweightPage() {
   const rows = useBodyweight()
   const { settings } = useSettings()
   // A new key per opening gives the sheet fresh values; it stays mounted to animate out.
-  const [sheet, setSheet] = useState({ key: 0, open: false })
+  const [sheet, setSheet] = useState<{ key: number; open: boolean; entry?: BodyMetric }>({
+    key: 0,
+    open: false,
+  })
+  const openSheet = (entry?: BodyMetric) => setSheet(({ key }) => ({ key: key + 1, open: true, entry }))
+  const logButton = useRef<HTMLButtonElement>(null)
 
   // Nothing is drawn until the unit is known, so lb is never shown as kg first.
   const ready = rows !== null && settings !== null
@@ -92,8 +98,9 @@ export function BodyweightPage() {
               </p>
             )}
             <button
+              ref={logButton}
               type="button"
-              onClick={() => setSheet(({ key }) => ({ key: key + 1, open: true }))}
+              onClick={() => openSheet()}
               className={cn(
                 'flex h-12 w-full items-center justify-center gap-2 rounded-md bg-secondary text-base font-medium text-secondary-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
                 empty ? 'mx-auto mt-5 max-w-[320px]' : 'mt-4',
@@ -117,6 +124,7 @@ export function BodyweightPage() {
                     <li key={row.id} className="border-b border-border">
                       <button
                         type="button"
+                        onClick={() => openSheet(row)}
                         className="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-2.5 py-2.5 text-left tabular-nums outline-none transition-colors hover:bg-foreground/[0.03] focus-visible:ring-[3px] focus-visible:ring-ring/50"
                       >
                         <span>
@@ -141,6 +149,8 @@ export function BodyweightPage() {
         open={sheet.open}
         onOpenChange={(open) => setSheet((prev) => ({ ...prev, open }))}
         onSaved={showSaved}
+        entry={sheet.entry}
+        focusAfterDelete={logButton}
       />
     </div>
   )

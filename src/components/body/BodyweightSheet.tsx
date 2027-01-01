@@ -1,11 +1,20 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
-import { entryDate, inputTexts, INVALID_TIME, parseWeight, parseWhen } from '@/body/bodyweight'
+import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
+import {
+  entryDate,
+  entryTime,
+  inputTexts,
+  INVALID_TIME,
+  parseWeight,
+  parseWhen,
+} from '@/body/bodyweight'
 import { useBodyweight } from '@/body/useBodyweight'
+import { ConfirmSheet } from '@/components/ui/confirm-sheet'
 import { FieldError } from '@/components/ui/field-error'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { FIELD_CLASS } from '@/components/ui/text-field-sheet'
 import { now } from '@/db/ids'
 import { bodyMetrics } from '@/db/repos'
+import type { BodyMetric } from '@/db/types'
 import { cn } from '@/lib/utils'
 import { useUnit } from '@/settings/SettingsProvider'
 import { formatWeight, unitLabel } from '@/workouts/units'
@@ -15,15 +24,25 @@ type BodyweightSheetProps = {
   onOpenChange: (open: boolean) => void
   /** The stored time of the entry just saved. */
   onSaved?: (measuredAt: number) => void
+  /** The entry to edit; without one the sheet logs a new entry. */
+  entry?: BodyMetric
+  /** Takes the focus after a delete, as the entry's row is gone. */
+  focusAfterDelete?: RefObject<HTMLElement | null>
 }
 
 const INPUT = cn(FIELD_CLASS, 'aria-invalid:border-foreground')
 
 /**
- * Log a bodyweight (design-system 25). The typed values live here, so give each
- * opening its own `key`.
+ * Log or edit a bodyweight (design-system 25). The typed values live here, so
+ * they survive the delete confirm; give each opening its own `key`.
  */
-export function BodyweightSheet({ open, onOpenChange, onSaved }: BodyweightSheetProps) {
+export function BodyweightSheet({
+  open,
+  onOpenChange,
+  onSaved,
+  entry,
+  focusAfterDelete,
+}: BodyweightSheetProps) {
   const unit = useUnit()
   const rows = useBodyweight()
   const last = rows?.at(-1)
@@ -31,9 +50,36 @@ export function BodyweightSheet({ open, onOpenChange, onSaved }: BodyweightSheet
   const weightRef = useRef<HTMLInputElement>(null)
   const saving = useRef(false)
 
-  const [values, setValues] = useState(() => ({ weight: '', ...inputTexts(now()) }))
+  const [initial] = useState(() => ({
+    weight: entry ? formatWeight(entry.value, unit) : '',
+    ...inputTexts(entry?.measuredAt ?? now()),
+  }))
+  const [values, setValues] = useState(initial)
   const [errors, setErrors] = useState<{ weight?: string; when?: string }>({})
   const [failed, setFailed] = useState(false)
+
+  // One sheet closes before the next opens, so each returns focus to the entry's row.
+  const [view, setView] = useState<'form' | 'confirm' | 'none'>('form')
+  const next = useRef<'form' | 'confirm' | 'deleted' | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteFailed, setDeleteFailed] = useState(false)
+  const leaveFor = (target: 'form' | 'confirm' | 'deleted') => {
+    next.current = target
+    setView('none')
+  }
+
+  const remove = async () => {
+    setDeleting(true)
+    setDeleteFailed(false)
+    try {
+      await bodyMetrics.softDelete(entry!.id)
+    } catch {
+      setDeleteFailed(true)
+      setDeleting(false)
+      return
+    }
+    leaveFor('deleted')
+  }
 
   const change = (field: keyof typeof values, value: string) => {
     setValues((prev) => ({ ...prev, [field]: value }))
@@ -43,7 +89,10 @@ export function BodyweightSheet({ open, onOpenChange, onSaved }: BodyweightSheet
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (saving.current) return
-    const weight = parseWeight(values.weight, unit)
+    // An edit leaves an unchanged text alone: converted back, it would not be the stored value.
+    const weightChanged = values.weight !== initial.weight
+    const timeChanged = values.date !== initial.date || values.time !== initial.time
+    const weight = !entry || weightChanged ? parseWeight(values.weight, unit) : { kg: entry.value }
     const when = parseWhen(values.date, values.time, now())
     setErrors({
       weight: 'error' in weight ? weight.error : undefined,
@@ -51,15 +100,24 @@ export function BodyweightSheet({ open, onOpenChange, onSaved }: BodyweightSheet
     })
     setFailed(false)
     if ('error' in weight || 'error' in when) return
+    if (entry && !weightChanged && !timeChanged) return onOpenChange(false)
+    const measuredAt = entry && !timeChanged ? entry.measuredAt : when.at
     saving.current = true
     try {
-      await bodyMetrics.create({ type: 'bodyweight', value: weight.kg, measuredAt: when.at })
+      if (entry) {
+        await bodyMetrics.update(entry.id, {
+          ...(weightChanged && { value: weight.kg }),
+          ...(timeChanged && { measuredAt }),
+        })
+      } else {
+        await bodyMetrics.create({ type: 'bodyweight', value: weight.kg, measuredAt })
+      }
     } catch {
       saving.current = false
       setFailed(true)
       return
     }
-    onSaved?.(when.at)
+    onSaved?.(measuredAt)
     onOpenChange(false)
   }
 
@@ -67,18 +125,22 @@ export function BodyweightSheet({ open, onOpenChange, onSaved }: BodyweightSheet
   const badTime = errors.when !== undefined && (errors.when !== INVALID_TIME || values.time === '')
   const badDate = errors.when !== undefined && !badTime
 
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+  const form = (
+    <Sheet open={open && view === 'form'} onOpenChange={onOpenChange}>
       <SheetContent
         aria-describedby={undefined}
         className="mx-auto max-w-[560px]"
+        onCloseAutoFocus={() => {
+          if (next.current === 'confirm') setView('confirm')
+        }}
         onOpenAutoFocus={(event) => {
+          if (entry) return
           event.preventDefault()
           weightRef.current?.focus()
         }}
       >
         <SheetHeader>
-          <SheetTitle>Log bodyweight</SheetTitle>
+          <SheetTitle>{entry ? 'Edit entry' : 'Log bodyweight'}</SheetTitle>
         </SheetHeader>
         <form noValidate onSubmit={save} className="flex min-h-0 flex-col overflow-y-auto px-4 pb-4">
           <label className="block">
@@ -101,7 +163,7 @@ export function BodyweightSheet({ open, onOpenChange, onSaved }: BodyweightSheet
           </label>
           {errors.weight ? (
             <FieldError id={`${ids}-weight`} alert message={errors.weight} />
-          ) : last ? (
+          ) : !entry && last ? (
             <p className="mt-1.5 text-sm text-muted-foreground tabular-nums">
               {`Last: ${formatWeight(last.value, unit)} ${unitLabel(unit)} on ${entryDate(last.measuredAt, now())}`}
             </p>
@@ -142,9 +204,53 @@ export function BodyweightSheet({ open, onOpenChange, onSaved }: BodyweightSheet
             >
               Save
             </button>
+            {entry ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteFailed(false)
+                  leaveFor('confirm')
+                }}
+                className="flex h-12 w-full shrink-0 items-center justify-center rounded-md text-base font-medium text-destructive outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:text-destructive-tint-foreground"
+              >
+                Delete entry
+              </button>
+            ) : null}
           </div>
         </form>
       </SheetContent>
     </Sheet>
+  )
+
+  if (!entry) return form
+  return (
+    <>
+      {form}
+      <ConfirmSheet
+        open={open && view === 'confirm'}
+        onOpenChange={(opening) => {
+          if (!opening && !deleting) leaveFor('form')
+        }}
+        title="Delete this entry?"
+        description={`${formatWeight(entry.value, unit)} ${unitLabel(unit)} on ${entryDate(entry.measuredAt, now())}, ${entryTime(entry.measuredAt)}.`}
+        confirmLabel="Delete entry"
+        cancelLabel="Keep it"
+        tone="destructive"
+        className="mx-auto max-w-[560px]"
+        pending={deleting}
+        onConfirm={remove}
+        onCloseAutoFocus={(event) => {
+          if (next.current === 'form') setView('form')
+          if (next.current !== 'deleted') return
+          event.preventDefault()
+          focusAfterDelete?.current?.focus()
+          onOpenChange(false)
+        }}
+      >
+        {deleteFailed ? (
+          <FieldError alert className="mt-0" message="Couldn't delete. Try again." />
+        ) : undefined}
+      </ConfirmSheet>
+    </>
   )
 }

@@ -346,6 +346,16 @@ function rowsAgree(rows: Partial<Rows>): boolean {
     if (!owned) return false
   }
 
+  // A start stamps the current cycle, which only goes up: a later stamp would drop
+  // the workout from its program's totals.
+  if (programs && workouts) {
+    const cycleOf = new Map(programs.map((program) => [program.id, program.currentCycleIndex]))
+    const ahead = workouts.some(({ programId = '', cycleIndexAtTime = 0 }) => {
+      return cycleIndexAtTime > (cycleOf.get(programId) ?? Infinity)
+    })
+    if (ahead) return false
+  }
+
   // Finishing drops unchecked sets, so one last written before the finish lost
   // its check. A later write is a genuine late edit from another tab.
   const finishedAt = new Map(

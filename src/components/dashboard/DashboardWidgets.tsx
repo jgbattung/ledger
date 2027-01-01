@@ -2,17 +2,21 @@ import { useId, useMemo, type ReactNode } from 'react'
 import { format } from 'date-fns'
 import { Link } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
+import { entryDate, withinDays } from '@/body/bodyweight'
+import { useRangeRefresh } from '@/body/useRangeRefresh'
+import { BodyweightChart } from '@/components/body/BodyweightChart'
 import { ThisWeekLine } from '@/components/levels/Consistency'
 import { WeeklySetsChart } from '@/components/levels/WeeklySetsChart'
 import { YearGrid } from '@/components/levels/YearGrid'
 import { WIDGETS } from '@/components/dashboard/widgets'
 import { E1rmChart, setText } from '@/components/library/ProgressCharts'
 import { MuscleLegend, MuscleMap } from '@/components/summary/MuscleMap'
+import { now as clock } from '@/db/ids'
 import type { WorkoutSession } from '@/db/repos'
-import type { ExerciseRef, WeekStart, WidgetConfig } from '@/db/types'
+import type { BodyMetric, ExerciseRef, WeekStart, WidgetConfig } from '@/db/types'
 import { exercisePath } from '@/exercises/detail'
 import { refKey } from '@/exercises/listing'
-import { historyPath, levelsPath, workoutPath } from '@/lib/paths'
+import { bodyweightPath, historyPath, levelsPath, workoutPath } from '@/lib/paths'
 import { cn } from '@/lib/utils'
 import { exerciseName, findExerciseName } from '@/programs/model'
 import { useUnit } from '@/settings/SettingsProvider'
@@ -32,7 +36,7 @@ import { formatE1rm } from '@/workouts/e1rm'
 import { e1rmSeries, progressSessions } from '@/workouts/progress'
 import { formatRecordDate } from '@/workouts/records'
 import { primaryMusclesOf, summarizeWorkout } from '@/workouts/summary'
-import { unitLabel } from '@/workouts/units'
+import { formatWeight, unitLabel } from '@/workouts/units'
 
 type WidgetProps = {
   /** Finished workouts, oldest first. */
@@ -290,8 +294,46 @@ function ExerciseWidget({ sessions, exerciseRef }: WidgetProps & { exerciseRef: 
   )
 }
 
+/** `rows` are the live bodyweight entries, oldest first. */
+function BodyweightWidget({ rows }: { rows: BodyMetric[] }) {
+  const unit = useUnit()
+  // The clock, not the visit's `now`, so the cutoff is the bodyweight page's.
+  const at = clock()
+  const inRange = withinDays(rows, 90, at)
+  useRangeRefresh(inRange, 90)
+  const latest = rows.at(-1)
+
+  return (
+    <Widget title={WIDGETS.bodyweight.title} to={bodyweightPath}>
+      {!latest ? (
+        emptyLine('Log your bodyweight and your trend shows up here.')
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            <span className="font-semibold text-foreground">
+              {formatWeight(latest.value, unit)} {unitLabel(unit)}
+            </span>{' '}
+            {entryDate(latest.measuredAt, at)}
+          </p>
+          {inRange.length > 1 ? (
+            <BodyweightChart entries={inRange} unit={unit} compact />
+          ) : (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {inRange.length ? 'Log another entry to see your trend.' : 'No entries in the last 3 months.'}
+            </p>
+          )}
+        </>
+      )}
+    </Widget>
+  )
+}
+
 /** The widgets below today's card, all from one read of the history (LG-071, LG-072). */
-export function DashboardWidgets({ layout, ...props }: WidgetProps & { layout: WidgetConfig[] }) {
+export function DashboardWidgets({
+  layout,
+  bodyweight,
+  ...props
+}: WidgetProps & { layout: WidgetConfig[]; bodyweight: BodyMetric[] }) {
   return layout.map((widget) => {
     switch (widget.type) {
       case 'consistency':
@@ -300,6 +342,8 @@ export function DashboardWidgets({ layout, ...props }: WidgetProps & { layout: W
         return <VolumeWidget key={widget.type} {...props} />
       case 'records':
         return <RecordsWidget key={widget.type} {...props} />
+      case 'bodyweight':
+        return <BodyweightWidget key={widget.type} rows={bodyweight} />
       case 'muscles':
         return <MusclesWidget key={widget.type} {...props} />
       case 'recent':

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '@/App'
+import { parseBackup, serializeBackup } from '@/db/backup/backupFile'
 import { db } from '@/db/ledger'
-import { sets, settings, workouts } from '@/db/repos'
+import { dataTransfer, sets, settings, workouts } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
 import { useSessionStore } from '@/stores/sessionStore'
 import { resetAndHydrateCustomExercises } from '@/test/customExercises'
@@ -212,6 +213,121 @@ describe('Exercise progress', () => {
     ).toBeInTheDocument()
     expect(widget.queryByRole('link')).toBeNull()
     expect(chart()).toBeNull()
+  })
+})
+
+describe('Bodyweight', () => {
+  const NOW = in2026(12, 24, 20)
+  const HOUR = 3_600_000
+  const CUTOFF = NOW - 90 * 24 * HOUR
+  const LATEST = { value: 78.4, measuredAt: in2026(12, 24, 7) }
+
+  const weigh = (...entries: { value: number; measuredAt: number }[]) =>
+    db.bodyMetrics.bulkPut(
+      entries.map((entry, i) => ({
+        id: `e${i}`,
+        type: 'bodyweight' as const,
+        createdAt: 1,
+        updatedAt: 1,
+        deletedAt: null,
+        ...entry,
+      })),
+    )
+  const trend = () => screen.queryByRole('img', { name: /^Bodyweight in / })
+
+  it.each([
+    { unit: 'kg' as const, latest: '78.4 kg', values: 'First 80, lowest 77, highest 80, latest 78.4.' },
+    { unit: 'lb' as const, latest: '172.8 lb', values: 'First 176.4, lowest 169.8, highest 176.4, latest 172.8.' },
+  ])('shows the latest entry and charts the last 90 days, to the millisecond, in $unit', async ({ unit, latest, values }) => {
+    await storeLayout([{ type: 'bodyweight' }])
+    await settings.update({ unit })
+    await weigh(
+      { value: 90, measuredAt: CUTOFF - 1 },
+      { value: 80, measuredAt: CUTOFF },
+      { value: 77, measuredAt: in2026(11, 10) },
+      LATEST,
+    )
+    render(<App />)
+
+    const widget = await findWidget('Bodyweight')
+    expect(screen.getByRole('region', { name: 'Bodyweight' })).toHaveTextContent(
+      `${latest} Thu 24 Dec`,
+    )
+    expect(trend()).toHaveAccessibleName(
+      `Bodyweight in ${unit}, 3 entries, 25 Sep 2026 to 24 Dec 2026. ${values}`,
+    )
+    expect(widget.getByRole('link', { name: 'Bodyweight' })).toHaveAttribute(
+      'href',
+      '/more/bodyweight',
+    )
+  })
+
+  it.each([
+    {
+      state: 'one entry is in the last 90 days',
+      entries: [{ value: 90, measuredAt: CUTOFF - 1 }, LATEST],
+      text: /^Bodyweight\s*78\.4 kg\s*Thu 24 Dec\s*Log another entry to see your trend\.$/,
+    },
+    {
+      state: 'every entry is older than 90 days',
+      entries: [
+        { value: 90, measuredAt: in2026(9, 1) },
+        { value: 81, measuredAt: CUTOFF - 1 },
+      ],
+      text: /^Bodyweight\s*81 kg\s*Fri 25 Sep\s*No entries in the last 3 months\.$/,
+    },
+    {
+      state: 'there are no entries',
+      entries: [],
+      text: /^Bodyweight\s*Log your bodyweight and your trend shows up here\.$/,
+    },
+  ])('says why there is no chart when $state', async ({ entries, text }) => {
+    await storeLayout([{ type: 'bodyweight' }])
+    await weigh(...entries)
+    render(<App />)
+
+    await findWidget('Bodyweight')
+    expect(screen.getByRole('region', { name: 'Bodyweight' })).toHaveTextContent(text)
+    expect(trend()).toBeNull()
+  })
+
+  it('drops an entry from the open Dashboard once it passes the cutoff', async () => {
+    await storeLayout([{ type: 'bodyweight' }])
+    await weigh(
+      { value: 80, measuredAt: CUTOFF + HOUR },
+      { value: 77, measuredAt: in2026(11, 10) },
+      LATEST,
+    )
+    // Timers run only when the test moves the clock, so no async helper of Testing Library works here.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW })
+    const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+    render(<App />)
+    for (let turn = 0; turn < 500 && !trend(); turn++) {
+      await act(() => new Promise<void>((resolve) => setImmediate(resolve)))
+      pass(0)
+    }
+
+    // Exactly 90 days old.
+    pass(HOUR)
+    expect(trend()).toHaveAccessibleName(/^Bodyweight in kg, 3 entries, 25 Sep 2026 to /)
+    pass(1)
+    expect(trend()).toHaveAccessibleName(/^Bodyweight in kg, 2 entries, 10 Nov 2026 to /)
+  })
+
+  it('comes back in its place from a backup restored on a clean profile', async () => {
+    await storeLayout([{ type: 'records' }, { type: 'bodyweight' }, { type: 'consistency' }])
+    await weigh(LATEST)
+    const file = await (await serializeBackup(await dataTransfer.exportSnapshot())).text()
+
+    await resetDb()
+    const { state } = await dataTransfer.inspectDestination()
+    await dataTransfer.restoreSnapshot(parseBackup(file, dataTransfer.schema()), state)
+    render(<App />)
+
+    await waitFor(() =>
+      expect(widgetTitles()).toEqual(['Recent records', 'Bodyweight', 'Consistency']),
+    )
+    expect(screen.getByRole('region', { name: 'Bodyweight' })).toHaveTextContent('78.4 kg')
   })
 })
 

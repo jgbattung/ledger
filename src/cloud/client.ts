@@ -118,8 +118,16 @@ function createPeriod() {
             signInId !== null &&
             localStorage.getItem(STORAGE_KEYS.cloudSignIn) === signInId
           ) {
-            localStorage.setItem(SESSION_KEY, value)
-            localStorage.setItem(STORAGE_KEYS.cloudConnected, 'true')
+            const wasConnected = localStorage.getItem(STORAGE_KEYS.cloudConnected) !== null
+            try {
+              // The marker first: a session must never be stored without it.
+              localStorage.setItem(STORAGE_KEYS.cloudConnected, 'true')
+              localStorage.setItem(SESSION_KEY, value)
+            } catch (error) {
+              // A full store: the phone stays as it was.
+              if (!wasConnected) localStorage.removeItem(STORAGE_KEYS.cloudConnected)
+              throw error
+            }
             localStorage.removeItem(STORAGE_KEYS.cloudSignIn)
             return
           }

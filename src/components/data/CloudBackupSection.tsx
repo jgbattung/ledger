@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 const FAILURES = {
   invalid: 'Check your email and password and try again.',
   unavailable: "Couldn't sign in. Check your connection and try again.",
+  unsaved: "Couldn't save your sign-in on this phone. Try again.",
 }
 
 /** The number of copies, once the account has answered. */
@@ -144,7 +145,7 @@ function SignInSheet({ open, onClose, onCloseAutoFocus }: SignInSheetProps) {
     pendingRef.current = true
     setPending(true)
     setFailure(null)
-    const result = await signIn(email, password)
+    const result = await signIn(email, password).catch(() => 'unavailable' as const)
     pendingRef.current = false
     setPending(false)
     if (result === 'ok' || result === 'cancelled') return close()

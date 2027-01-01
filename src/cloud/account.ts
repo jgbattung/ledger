@@ -8,7 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 /** The cloud account on this phone. Never log a session, token or email. */
 
 export type AccountStatus = 'connected' | 'expired' | 'off'
-export type SignInResult = 'ok' | 'invalid' | 'unavailable' | 'cancelled'
+export type SignInResult = 'ok' | 'invalid' | 'unavailable' | 'unsaved' | 'cancelled'
 
 const CLOUD_KEYS: string[] = [
   STORAGE_KEYS.cloudSession,
@@ -68,12 +68,18 @@ export async function signIn(email: string, password: string): Promise<SignInRes
   const period = currentPeriod()
   const id = newId()
   // An erase, a sign-out or a newer sign-in removes or replaces this ID.
-  const started = await withAccountLock(() => {
-    if (period.closed) return false
-    localStorage.setItem(STORAGE_KEYS.cloudSignIn, id)
-    period.signInId = id
-    return true
-  })
+  let started: boolean
+  try {
+    started = await withAccountLock(() => {
+      if (period.closed) return false
+      localStorage.setItem(STORAGE_KEYS.cloudSignIn, id)
+      period.signInId = id
+      return true
+    })
+  } catch {
+    // Not one try with the rest: with no ID stored, that reads as cancelled.
+    return 'unsaved'
+  }
   if (!started) return 'cancelled'
   const cancelled = () => period.closed || localStorage.getItem(STORAGE_KEYS.cloudSignIn) !== id
 
@@ -106,8 +112,10 @@ export async function signIn(email: string, password: string): Promise<SignInRes
     if (stored.error) return fail('unavailable')
     notifyAccount()
     return 'ok'
-  } catch {
-    return fail('unavailable')
+  } catch (error) {
+    // The library passes on what the storage guard throws.
+    const full = error instanceof DOMException && error.name === 'QuotaExceededError'
+    return fail(full ? 'unsaved' : 'unavailable')
   } finally {
     await withAccountLock(() => {
       if (localStorage.getItem(STORAGE_KEYS.cloudSignIn) === id) {

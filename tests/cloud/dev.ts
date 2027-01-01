@@ -23,6 +23,7 @@ const server = await createServer({
 });
 await server.listen();
 
-console.log('Test build on the local stack: http://localhost:5176');
-console.log(`API: ${target.url}`);
-console.log(`Owner: ${target.owner.email} (invented password in tests/cloud/stack.ts)`);
+process.stdout.write(`Test build on the local stack: http://localhost:5176
+API: ${target.url}
+Owner: ${target.owner.email} (invented password in tests/cloud/stack.ts)
+`);

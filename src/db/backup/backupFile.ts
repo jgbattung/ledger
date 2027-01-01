@@ -2,7 +2,7 @@ import { format } from 'date-fns'
 import { APP_NAME } from '@/config/app'
 import { tablesAreValid } from '@/db/backup/validateTables'
 import type { BackupSchema, BackupSnapshot } from '@/db/repos'
-import type { BaseRecord, Workout } from '@/db/types'
+import type { BaseRecord, Photo, Workout } from '@/db/types'
 
 export const BACKUP_FORMAT = 'ledger-backup'
 
@@ -89,10 +89,14 @@ function isEncodedBlob(value: Record<string, unknown>): value is EncodedBlob {
   )
 }
 
-function decodeRow(row: unknown): BaseRecord {
+const PHOTO_FIELDS: readonly string[] = ['blob', 'thumbnailBlob'] satisfies (keyof Photo)[]
+
+function decodeRow(row: unknown, table: string): BaseRecord {
   if (!isObject(row)) throw new BackupFileError('damaged')
   const entries = Object.entries(row).map(([key, value]) => {
-    if (!isObject(value) || !('$blob' in value)) return [key, value]
+    // A wrapper anywhere else stays as it is, and the field maps refuse it.
+    const isPhotoField = table === 'photos' && PHOTO_FIELDS.includes(key)
+    if (!isPhotoField || !isObject(value) || !('$blob' in value)) return [key, value]
     if (!isEncodedBlob(value)) throw new BackupFileError('damaged')
     try {
       return [key, decodeBlob(value)]
@@ -129,7 +133,7 @@ export function parseBackup(text: string, schema: BackupSchema): BackupSnapshot 
   for (const name of schema.tableNames) {
     const rows = tables[name]
     if (!Array.isArray(rows)) throw new BackupFileError('damaged')
-    restored[name] = rows.map(decodeRow)
+    restored[name] = rows.map((row) => decodeRow(row, name))
   }
   if (!tablesAreValid(restored, schema.tableNames)) throw new BackupFileError('damaged')
 

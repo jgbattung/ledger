@@ -36,8 +36,9 @@ type Fields<T> = {
 
 const optional = (check: Check): Optional => ({ optional: check })
 
+/** A plain record: a Blob has no keys of its own and would pass as an empty one. */
 const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
+  Object.prototype.toString.call(value) === '[object Object]'
 
 /** An object with every required field, valid optional ones and nothing else. */
 function object<T>(fields: Fields<T>): Check {

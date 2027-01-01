@@ -205,6 +205,10 @@ describe('parseBackup', () => {
         rowOf(file, 'workouts', 'w3').programId = 'winter'
       },
     ],
+    ['a workout with a day but no program', paused, (file) => delete rowOf(file, 'workouts', 'w3').programId],
+    ['a workout with a program but no day', paused, (file) => delete rowOf(file, 'workouts', 'w3').programDayId],
+    ['a workout on a day that is there, of a program that is gone', paused, (file) => (rowOf(file, 'workouts', 'w3').programId = 'gone')],
+    ['a workout from a cycle its program has not reached', paused, (file) => (rowOf(file, 'workouts', 'w3').cycleIndexAtTime = 2)],
     // Ids that the app cannot put in a link.
     ['a workout with an empty id', finished, (file) => renameWorkout(file, '')],
     ['a workout with a slash in its id', finished, (file) => renameWorkout(file, 'a/b')],
@@ -271,10 +275,19 @@ describe('parseBackup', () => {
     ['a workout exercise with no sets', finished, (file) => removeRows(file, 'sets', 's0')],
     ['a checked set with zero reps', finished, (file) => (rowOf(file, 'sets', 's0').reps = 0)],
     [
-      'a workout of a program that is gone',
+      'a workout from a later cycle of a program that is gone',
       finished,
-      (file) => Object.assign(rowOf(file, 'workouts', 'w0'), { programId: 'gone', programDayId: 'gone' }),
+      (file) => Object.assign(rowOf(file, 'workouts', 'w0'), { programId: 'gone', programDayId: 'gone', cycleIndexAtTime: 5 }),
     ],
+    [
+      'a workout with no program and no day',
+      paused,
+      (file) => {
+        delete rowOf(file, 'workouts', 'w3').programId
+        delete rowOf(file, 'workouts', 'w3').programDayId
+      },
+    ],
+    ['a workout with no cycle', paused, (file) => delete rowOf(file, 'workouts', 'w3').cycleIndexAtTime],
     ['a custom exercise that is gone', finished, (file) => (file.tables.customExercises = [])],
     ['a workout with a UUID', finished, (file) => renameWorkout(file, '3f2b8c1e-9d4a-4e6b-8a57-0c1d2e3f4a5b')],
     ['a photo with no type', finished, (file) => (rowOf(file, 'photos', 'front').blob.$blob.type = '')],
@@ -510,6 +523,12 @@ describe('parseBackup, field by field', () => {
       // The other end of the rep range would refuse the limit itself.
       if (key === 'repMin') delete parent.repMax
       if (key === 'repMax') delete parent.repMin
+      // So would a workout's cycle next to its program's: leave only the one under test.
+      if (key === 'currentCycleIndex') for (const workout of file.tables.workouts) delete workout.cycleIndexAtTime
+      if (key === 'cycleIndexAtTime') {
+        delete parent.programId
+        delete parent.programDayId
+      }
       return verdictOf(file)
     }
     expect([low, high].map(withValue)).toEqual(['accepted', 'accepted'])

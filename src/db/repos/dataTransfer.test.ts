@@ -166,6 +166,11 @@ describe('dataTransfer.restoreSnapshot', () => {
           rowOf(file, 'workouts', 'w3').programId = 'winter'
         }),
     },
+    { file: 'a workout with a day but no program', tables: () => incoming((file) => delete rowOf(file, 'workouts', 'w3').programId) },
+    {
+      file: 'a workout from a cycle its program has not reached',
+      tables: () => incoming((file) => (rowOf(file, 'workouts', 'w3').cycleIndexAtTime = 2)),
+    },
   ])('writes nothing when the rows hold $file', async ({ tables }) => {
     await storeRows(finished())
     const expected = await currentState()

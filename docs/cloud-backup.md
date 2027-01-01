@@ -27,7 +27,7 @@ Run the commands in Windows PowerShell, from the project folder. Use only the pu
 
 ## Check access
 
-The check reads the project's signup settings first and stops if signup is open. It then adds and removes one small synthetic copy. It signs out only its own sessions, so a signed-in phone stays signed in. On `production` it never attempts a signup.
+The check reads the project's signup settings first and stops if signup is open. It then adds and removes one small synthetic copy. It also tests access to synced records but stores none, because nothing can remove one from the account. It signs out only its own sessions, so a signed-in phone stays signed in. On `production` it never attempts a signup.
 
 The project URL and publishable key are in the project's Connect dialog. The publishable key is also under Settings, API Keys.
 
@@ -78,7 +78,7 @@ Remove-Item Env:CLOUD_*
 2. Run `npm run dev:cloud` and open `http://localhost:5175`.
 3. Under More, Data & export, sign in, reload the page and confirm you are still signed in, then sign out.
 
-`npm run dev:cloud:local` is a separate version on port 5176, for the local stack (`npm run cloud:start`). It ignores `.env.cloud-test`.
+`npm run dev:cloud:local` is a separate version on port 5176, for the local stack (`npm run cloud:start`). It ignores `.env.cloud-test`. After pulling a new migration, an existing local stack needs `npm run supabase -- migration up`.
 
 ## Lost password
 

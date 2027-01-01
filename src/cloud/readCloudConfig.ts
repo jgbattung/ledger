@@ -14,7 +14,14 @@ type Env = Record<string, unknown>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const isWebUrl = (value: string) => URL.canParse(value) && /^https?:/.test(value)
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1']
+
+/** Passwords and tokens go to this address, so plain HTTP is only for this computer. */
+export function isSafeProjectUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false
+  const { protocol, hostname } = new URL(value)
+  return protocol === 'https:' || (protocol === 'http:' && LOOPBACK_HOSTS.includes(hostname))
+}
 
 /** Null when anything is missing or malformed, and Ledger then runs locally. */
 export function readCloudConfig(env: Env): CloudConfig | null {
@@ -25,7 +32,7 @@ export function readCloudConfig(env: Env): CloudConfig | null {
     VITE_BACKUP_OWNER_ID: ownerId,
   } = env
   if (environment !== 'test' && environment !== 'production') return null
-  if (typeof url !== 'string' || !isWebUrl(url)) return null
+  if (typeof url !== 'string' || !isSafeProjectUrl(url)) return null
   if (typeof publishableKey !== 'string' || !publishableKey.startsWith('sb_publishable_')) return null
   if (typeof ownerId !== 'string' || !UUID.test(ownerId)) return null
   return { environment, url, publishableKey, ownerId }

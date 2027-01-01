@@ -1,3 +1,4 @@
+import { isSafeProjectUrl } from '../../src/cloud/readCloudConfig.ts';
 import { runSupabase } from './supabase.ts';
 
 /**
@@ -56,6 +57,7 @@ export function readTarget(env: Env): Target | { name: 'local' } {
     }),
   };
   if (missing.length > 0) throw new Error(`The ${name} target needs ${missing.join(', ')}`);
+  if (!isSafeProjectUrl(target.url)) throw new Error('CLOUD_URL must start with https://');
   return target;
 }
 

@@ -140,6 +140,19 @@ describe('dataTransfer.restoreSnapshot', () => {
       file: 'a workout in progress with only a deleted exercise',
       tables: () => incoming((file) => (rowOf(file, 'workoutExercises', 'e3').deletedAt = 1)),
     },
+    {
+      file: 'a photo in place of a workout\'s targets',
+      tables: () =>
+        incoming((file) => (rowOf(file, 'workoutExercises', 'e0').targetsSnapshot = new Blob(['photo'], { type: 'image/jpeg' }))),
+    },
+    {
+      file: 'a workout with an empty id',
+      tables: () =>
+        incoming((file) => {
+          rowOf(file, 'workouts', 'w0').id = ''
+          rowOf(file, 'workoutExercises', 'e0').workoutId = ''
+        }),
+    },
   ])('writes nothing when the rows hold $file', async ({ tables }) => {
     await storeRows(finished())
     const expected = await currentState()

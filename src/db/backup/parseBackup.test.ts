@@ -32,6 +32,12 @@ const changed = (base: () => BackupFile, change: (file: BackupFile) => void) => 
   return file
 }
 
+/** Workout `w0` under another id, with its exercise still pointing at it. */
+const renameWorkout = (file: BackupFile, id: string) => {
+  rowOf(file, 'workouts', 'w0').id = id
+  rowOf(file, 'workoutExercises', 'e0').workoutId = id
+}
+
 const DAY = 86_400_000
 
 describe('parseBackup', () => {
@@ -61,9 +67,15 @@ describe('parseBackup', () => {
     ['a version that is not a number', JSON.stringify({ ...finished(), schemaVersion: '2' }), 'damaged'],
     ['an export date that is not a number', JSON.stringify({ ...finished(), exportedAt: '1' }), 'damaged'],
     ['an export date out of range', JSON.stringify({ ...finished(), exportedAt: 1e20 }), 'damaged'],
+    ['an export date before 1970', JSON.stringify({ ...finished(), exportedAt: -1 }), 'damaged'],
+    ['an export date with a fraction', JSON.stringify({ ...finished(), exportedAt: 0.5 }), 'damaged'],
     ['no tables', JSON.stringify({ ...finished(), tables: undefined }), 'damaged'],
   ])('refuses %s with its kind', (_name, text, kind) => {
     expect(verdict(text)).toBe(kind)
+  })
+
+  it.each([0, 8.64e15])('reads a file exported at %d, a limit of the export date', (exportedAt) => {
+    expect(parse({ ...finished(), exportedAt }).exportedAt).toBe(exportedAt)
   })
 
   it.each<Case>([
@@ -170,7 +182,21 @@ describe('parseBackup', () => {
       finished,
       (file) => Object.assign(rowOf(file, 'workoutExercises', 'e0').targetsSnapshot, { repMin: 9, repMax: 8 }),
     ],
-    ['a photo wrapper in another field', finished, (file) => (rowOf(file, 'customExercises', 'row').notes = { $blob: { type: '', base64: '' } })],
+    // A decoded photo has no keys, so it could pass for an object whose fields are all optional.
+    [
+      'a photo in place of a workout\'s targets',
+      finished,
+      (file) => (rowOf(file, 'workoutExercises', 'e0').targetsSnapshot = rowOf(file, 'photos', 'front').blob),
+    ],
+    [
+      'a photo in place of the backup dates',
+      finished,
+      (file) => (rowOf(file, 'settings', 'settings').backup = rowOf(file, 'photos', 'front').blob),
+    ],
+    // Ids that the app cannot put in a link.
+    ['a workout with an empty id', finished, (file) => renameWorkout(file, '')],
+    ['a workout with a slash in its id', finished, (file) => renameWorkout(file, 'a/b')],
+    ['an empty exercise id', finished, (file) => (rowOf(file, 'workoutExercises', 'e0').exerciseRef.exerciseId = '')],
   ])('refuses as damaged: %s', (_name, base, change) => {
     expect(verdictOf(changed(base, change))).toBe('damaged')
   })
@@ -225,6 +251,7 @@ describe('parseBackup', () => {
       (file) => Object.assign(rowOf(file, 'workouts', 'w0'), { programId: 'gone', programDayId: 'gone' }),
     ],
     ['a custom exercise that is gone', finished, (file) => (file.tables.customExercises = [])],
+    ['a workout with a UUID', finished, (file) => renameWorkout(file, '3f2b8c1e-9d4a-4e6b-8a57-0c1d2e3f4a5b')],
     ['a photo with no type', finished, (file) => (rowOf(file, 'photos', 'front').blob.$blob.type = '')],
     ['a photo with no thumbnail', finished, (file) => delete rowOf(file, 'photos', 'front').thumbnailBlob],
   ])('accepts %s', (_name, base, change) => {

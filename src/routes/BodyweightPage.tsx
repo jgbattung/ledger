@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, Plus } from 'lucide-react'
 import { entryDate, entryTime, RANGES, withinDays, type Range } from '@/body/bodyweight'
 import { useBodyweight } from '@/body/useBodyweight'
+import { useRangeRefresh } from '@/body/useRangeRefresh'
 import { BackLink } from '@/components/BackLink'
 import { BodyweightChart } from '@/components/body/BodyweightChart'
 import { BodyweightSheet } from '@/components/body/BodyweightSheet'
@@ -47,32 +48,7 @@ export function BodyweightPage() {
   const allRange = range.value === 'all'
   const dateText = (measuredAt: number) => entryDate(measuredAt, at, allRange)
 
-  // Time passing writes nothing, so render again when the oldest entry leaves the range
-  // (the cutoff is inclusive), and when the app is shown again, as timers stop in sleep.
-  const [, refresh] = useState(0)
-  const leavesAt =
-    inRange.length && range.value !== 'all' ? inRange[0].measuredAt + range.days * 86_400_000 + 1 : null
-  useEffect(() => {
-    const render = () => refresh((count) => count + 1)
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') render()
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const wait = () => {
-      if (leavesAt === null) return
-      // A longer delay than this fires at once.
-      timer = setTimeout(
-        () => (now() >= leavesAt ? render() : wait()),
-        Math.min(leavesAt - now(), 2_147_483_647),
-      )
-    }
-    wait()
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      clearTimeout(timer)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [leavesAt])
+  useRangeRefresh(inRange, range.days)
 
   /** A saved entry outside the range in use switches to All, so it is always visible. */
   const showSaved = (measuredAt: number) =>

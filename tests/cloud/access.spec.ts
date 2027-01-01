@@ -88,7 +88,11 @@ async function expectNoAccess(caller: SupabaseClient, folders: string[]) {
   await files.remove([copy.path]);
   await expectIntact();
 
-  expect((await caller.from('sync_records').select()).data ?? []).toEqual([]);
+  // Only a position and a count, so that a failure prints no private record.
+  const read = await caller.from('sync_records').select('seq').limit(1);
+  expect(['42501', 0], 'reading synced records is refused or finds none').toContain(
+    read.error ? read.error.code : read.data.length,
+  );
   expect((await caller.rpc('push_records', { records: [] })).error?.code).toBe('42501');
 }
 

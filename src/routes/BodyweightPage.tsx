@@ -74,8 +74,8 @@ export function BodyweightPage() {
 
   return (
     <div ref={page}>
-      <header className="sticky top-0 z-10 -mx-4 flex h-[52px] items-center bg-background px-4">
-        <BackLink to="/more" label="Back to More" />
+      <header className="sticky top-0 z-10 -mx-4 flex h-[52px] items-center bg-background px-1">
+        <BackLink to="/more" label="Back to More" className="justify-center text-foreground [&>svg]:ml-0" />
       </header>
       <div className="mx-auto max-w-2xl pt-0.5">
         <h1 className="text-2xl font-semibold">Bodyweight</h1>

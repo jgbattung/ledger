@@ -4,4 +4,8 @@ export const STORAGE_KEYS = {
   restTimer: 'ledger-rest-timer',
   pendingNotes: 'ledger.pendingNotes',
   shareTemplate: 'ledger-share-template',
+  cloudSession: 'ledger-cloud-session',
+  cloudConnected: 'ledger-cloud-connected',
+  /** The ID of the sign-in in progress. */
+  cloudSignIn: 'ledger-cloud-sign-in',
 } as const

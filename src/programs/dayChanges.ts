@@ -126,3 +126,78 @@ export function findDayChanges(
   }
   return changes
 }
+
+/** A row of the updated day: a program row, or the targets of a new one. */
+export type DayRow =
+  | ProgramExercise
+  | (Pick<ProgramExercise, 'exerciseRef' | 'workingSets' | 'repMin' | 'repMax'> & { id?: undefined })
+
+export type DayProblem =
+  | { kind: 'stale' }
+  | { kind: 'empty' }
+  | { kind: 'twice'; exerciseRef: ExerciseRef }
+
+/** True when the row a pick targets is still as the pick expects it. */
+function stillFits(change: DayChange, dayRows: ProgramExercise[]): boolean {
+  if (change.kind === 'add') return true
+  const row = dayRows.find((candidate) => candidate.id === change.programExerciseId)
+  if (!row) return false
+  if (change.kind === 'swap') return sameExercise(row.exerciseRef, change.from)
+  if (!sameExercise(row.exerciseRef, change.exerciseRef)) return false
+  // A removal deletes the whole row, so any later edit of it counts.
+  return change.kind === 'sets'
+    ? row.workingSets === change.from
+    : row.updatedAt === change.rowUpdatedAt
+}
+
+/**
+ * The day after the picked changes, or why they cannot be saved. `dayRows` are
+ * the live rows of the day, in order. The sheet and the write both use this.
+ */
+export function applyDayChanges(
+  dayRows: ProgramExercise[],
+  picks: DayChange[],
+): { rows: DayRow[]; problem?: undefined } | { rows?: undefined; problem: DayProblem } {
+  if (!picks.every((pick) => stillFits(pick, dayRows))) return { problem: { kind: 'stale' } }
+
+  const rows: DayRow[] = dayRows.flatMap((row) => {
+    let next = row
+    for (const pick of picks) {
+      if (pick.kind === 'add' || pick.programExerciseId !== row.id) continue
+      if (pick.kind === 'remove') return []
+      next =
+        pick.kind === 'swap'
+          ? { ...next, exerciseRef: pick.to }
+          : { ...next, workingSets: pick.to }
+    }
+    return [next]
+  })
+
+  // In workout order, so an addition placed earlier can anchor the next one.
+  for (const pick of picks) {
+    if (pick.kind !== 'add') continue
+    let at = 0
+    for (const anchor of pick.after) {
+      let index = rows.findIndex(
+        (row) => row.id != null && row.id === anchor.programExerciseId,
+      )
+      if (index < 0) {
+        index = rows.findIndex((row) => sameExercise(row.exerciseRef, anchor.exerciseRef))
+      }
+      if (index >= 0) {
+        at = index + 1
+        break
+      }
+    }
+    const { exerciseRef, workingSets, repMin, repMax } = pick
+    rows.splice(at, 0, { exerciseRef, workingSets, repMin, repMax })
+  }
+
+  if (rows.length === 0) return { problem: { kind: 'empty' } }
+  const seen = new Set<string>()
+  for (const { exerciseRef } of rows) {
+    if (seen.has(exerciseKey(exerciseRef))) return { problem: { kind: 'twice', exerciseRef } }
+    seen.add(exerciseKey(exerciseRef))
+  }
+  return { rows }
+}

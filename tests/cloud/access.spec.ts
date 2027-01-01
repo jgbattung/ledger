@@ -59,7 +59,9 @@ async function expectNoAccess(caller: SupabaseClient, folders: string[]) {
   expect((await caller.from('backup_copies').select()).data ?? []).toEqual([]);
   expect((await files.list(ownerFolder())).data ?? []).toEqual([]);
   expect((await files.download(copy.path)).data).toBeNull();
-  expect((await files.createSignedUrl(copy.path, 60)).data).toBeNull();
+  // Compared here, so that a failure prints no link: its token opens the file.
+  const signed = await files.createSignedUrl(copy.path, 60);
+  expect(signed.data === null, 'no signed link is created').toBe(true);
   expect((await fetch(files.getPublicUrl(copy.path).data.publicUrl)).ok).toBe(false);
 
   expect((await caller.from('backup_copies').insert(newEntry())).error?.code).toBe('42501');

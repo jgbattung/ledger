@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { Download } from 'lucide-react'
+import { cloudControlsVisible } from '@/cloud/config'
 import { BackLink } from '@/components/BackLink'
+import { CloudBackupSection } from '@/components/data/CloudBackupSection'
 import { EraseRow } from '@/components/data/EraseRow'
 import { RestoreRow } from '@/components/data/RestoreRow'
 import { StorageRow } from '@/components/data/StorageRow'
@@ -109,13 +111,17 @@ export function DataPage() {
   return (
     <div className="pt-6">
       <BackLink to="/more" label="Back to More" />
-      <h1 className="text-2xl font-semibold">Data &amp; export</h1>
+      <h1 className="text-2xl font-semibold">
+        Data &amp; export{cloudControlsVisible && ' · TEST'}
+      </h1>
 
       {settings === null ? (
         <CardSkeleton />
       ) : (
         <BackupCard lastExportAt={settings.backup.lastExportAt} />
       )}
+
+      {cloudControlsVisible && <CloudBackupSection />}
 
       <SettingsSection title="More exports">
         <ExportSetsRow />

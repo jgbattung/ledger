@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { SlidersHorizontal } from 'lucide-react'
+import { useBodyweight } from '@/body/useBodyweight'
 import { programs, WorkoutInProgressError, type ProgramTree } from '@/db/repos'
 import { BackupBanner } from '@/components/dashboard/BackupBanner'
 import { CustomizeWidgets } from '@/components/dashboard/CustomizeWidgets'
@@ -48,9 +49,15 @@ export function DashboardPage() {
   const { settings } = useSettings()
   const { layout } = useDashboardLayout()
   const weekStartsOn = settings?.weekStartsOn
+  const bodyweight = useBodyweight()
   const column = useRef<HTMLDivElement>(null)
   // The widgets wait for the card above them; the card never waits for the history.
-  const widgets = trees !== null && data && weekStartsOn ? { ...data, weekStartsOn } : null
+  // A placed Bodyweight widget is also waited for, so it cannot grow after the scroll restore.
+  const rowsPending = bodyweight === null && layout?.some((widget) => widget.type === 'bodyweight')
+  const widgets =
+    trees !== null && data && weekStartsOn && !rowsPending
+      ? { ...data, weekStartsOn, bodyweight: bodyweight ?? [] }
+      : null
   useScrollRestore(column, customizing ? trees !== null && layout !== null : widgets !== null)
 
   // The page stays mounted, and the phone's back button removes the sheet

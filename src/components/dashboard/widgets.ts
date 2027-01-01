@@ -9,6 +9,7 @@ export const WIDGETS: Record<WidgetType, { title: string; description: string }>
   consistency: { title: 'Consistency', description: 'Your workout days this year' },
   volume: { title: 'Weekly volume', description: 'Sets a week, last 8 full weeks' },
   records: { title: 'Recent records', description: 'Your last 3 records' },
+  bodyweight: { title: 'Bodyweight', description: 'Your last 3 months' },
   muscles: { title: 'Muscles trained', description: 'Body map of your last 4 full weeks' },
   recent: { title: 'Recent workouts', description: 'Your last 3 workouts' },
   /** The widget itself is titled with its exercise's name. */

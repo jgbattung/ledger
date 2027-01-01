@@ -30,6 +30,8 @@ type ProgramDraftState = {
   /** 0 or undefined means no target (stored as absent). */
   setTargetCycleCount: (value: number | undefined) => void
   addDay: () => void
+  /** Appends a copy of the day, with new ids, and selects it. */
+  duplicateDay: (dayId: string) => void
   renameDay: (dayId: string, name: string) => void
   setDayNotes: (dayId: string, notes: string) => void
   removeDay: (dayId: string) => void
@@ -124,6 +126,19 @@ export const useProgramDraftStore = create<ProgramDraftState>((set, get) => ({
       if (!draft) return {}
       const day: DraftDay = { id: newId(), name: nextDayName(draft.days), exercises: [] }
       return { draft: { ...draft, days: [...draft.days, day] }, selectedDayId: day.id }
+    }),
+
+  duplicateDay: (dayId) =>
+    set(({ draft }) => {
+      const day = draft?.days.find((d) => d.id === dayId)
+      if (!draft || !day) return {}
+      const copy: DraftDay = {
+        ...day,
+        id: newId(),
+        name: `${day.name} copy`,
+        exercises: day.exercises.map((e) => ({ ...e, id: newId(), exerciseRef: { ...e.exerciseRef } })),
+      }
+      return { draft: { ...draft, days: [...draft.days, copy] }, selectedDayId: copy.id }
     }),
 
   renameDay: (dayId, name) =>

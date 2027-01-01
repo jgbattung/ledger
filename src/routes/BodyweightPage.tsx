@@ -46,6 +46,33 @@ export function BodyweightPage() {
   const inRange = withinDays(rows ?? [], range.days, at)
   const dateText = (measuredAt: number) => entryDate(measuredAt, at, range.value === 'all')
 
+  // Time passing writes nothing, so render again when the oldest entry leaves the range
+  // (the cutoff is inclusive), and when the app is shown again, as timers stop in sleep.
+  const [, refresh] = useState(0)
+  const leavesAt =
+    inRange.length && range.value !== 'all' ? inRange[0].measuredAt + range.days * 86_400_000 + 1 : null
+  useEffect(() => {
+    const render = () => refresh((count) => count + 1)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') render()
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const wait = () => {
+      if (leavesAt === null) return
+      // A longer delay than this fires at once.
+      timer = setTimeout(
+        () => (now() >= leavesAt ? render() : wait()),
+        Math.min(leavesAt - now(), 2_147_483_647),
+      )
+    }
+    wait()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [leavesAt])
+
   /** A saved entry outside the range in use switches to All, so it is always visible. */
   const showSaved = (measuredAt: number) =>
     setChosen((current) => {

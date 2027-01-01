@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readStore, seedActiveProgram, doneFromSummary } from './workout-loop-helpers';
+import { readStore, seedActiveProgram, doneFromSummary, declineProgramUpdate } from './workout-loop-helpers';
 
 type SetRow = {
   workoutExerciseId: string;
@@ -39,13 +39,18 @@ async function logSet(page: Page, n: number, weight: string, reps: string) {
 
 /** Finishes from the menu, confirming the "unchecked sets" prompt when it appears. */
 async function finish(page: Page) {
+  await tapFinish(page);
+  await doneFromSummary(page);
+}
+
+/** The same, staying on the summary. */
+async function tapFinish(page: Page) {
   await page.getByRole('button', { name: 'Workout menu' }).click();
   await page.getByRole('button', { name: 'Finish workout' }).click();
   const confirm = page.getByRole('dialog', { name: /^Finish with/ });
   if (await confirm.isVisible().catch(() => false)) {
     await confirm.getByRole('button', { name: 'Finish workout' }).click();
   }
-  await doneFromSummary(page);
 }
 
 test('LIB-10: log 100x8, and the next session pre-fills set 1 with 100 and 8', async ({ page }) => {
@@ -134,7 +139,12 @@ test('a reset swap pre-fills the rows from the new exercise, row by row', async 
   await swapBenchToDbPress(page, /Keep targets/);
   await logSet(page, 1, '30', '10');
   await logSet(page, 2, '28', '9');
-  await finish(page);
+  await tapFinish(page);
+  await declineProgramUpdate(page, 'Push A', {
+    exercise: 'Dumbbell Bench Press',
+    detail: 'Replaces Barbell Bench Press, same 3 sets of 8-12',
+  });
+  await doneFromSummary(page);
 
   await startPushA(page);
   await expect(page.getByRole('button', { name: 'Set 1 weight in kilograms' })).not.toHaveText('30');

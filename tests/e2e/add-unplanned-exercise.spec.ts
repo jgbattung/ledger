@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { readStore, seedActiveProgram, doneFromSummary } from './workout-loop-helpers';
+import { readStore, seedActiveProgram, doneFromSummary, declineProgramUpdate } from './workout-loop-helpers';
 
 type Row = Record<string, unknown>;
 type ExerciseRow = { id: string; exerciseRef: { exerciseId: string }; deletedAt: number | null; orderIndex: number };
@@ -55,11 +55,16 @@ async function logSet(page: Page, n: number, weight: string, reps: string) {
 
 /** Finishes from the menu, confirming the unchecked-sets prompt when it shows. */
 async function finishFromMenu(page: Page) {
+  await tapFinishFromMenu(page);
+  await doneFromSummary(page);
+}
+
+/** The same, staying on the summary. */
+async function tapFinishFromMenu(page: Page) {
   await page.getByRole('button', { name: 'Workout menu' }).click();
   await page.getByRole('button', { name: 'Finish workout' }).click();
   const confirm = page.getByRole('dialog', { name: /Finish with \d+ sets? not done\?/ });
   await confirm.getByRole('button', { name: 'Finish workout' }).click();
-  await doneFromSummary(page);
 }
 
 test('LOG-11 accept: append cable curls to a program-day workout, they save with the workout', async ({
@@ -82,7 +87,12 @@ test('LOG-11 accept: append cable curls to a program-day workout, they save with
   await expect(tiles.nth(3)).toHaveAttribute('aria-label', 'Add exercise');
 
   await logSet(page, 1, '30', '10');
-  await finishFromMenu(page);
+  await tapFinishFromMenu(page);
+  await declineProgramUpdate(page, 'Push A', {
+    exercise: 'Cable Hammer Curl',
+    detail: 'Added, 1 set of 10',
+  });
+  await doneFromSummary(page);
 
   const exercises = await readStore<ExerciseRow>(page, 'workoutExercises');
   const curl = exercises.find((row) => row.exerciseRef.exerciseId === 'cable-hammer-curl')!;
@@ -201,7 +211,12 @@ test('removing a planned exercise with a logged set: confirm, finish, and it is 
 
   await expect(page.getByRole('heading', { level: 2, name: 'Cable Lateral Raise' })).toBeVisible();
   await expect(strip(page).getByRole('button', { name: 'Barbell Bench Press' })).toHaveCount(0);
-  await finishFromMenu(page);
+  await tapFinishFromMenu(page);
+  await declineProgramUpdate(page, 'Push A', {
+    exercise: 'Barbell Bench Press',
+    detail: 'Removed from this day',
+  });
+  await doneFromSummary(page);
 
   const exercises = await readStore<ExerciseRow>(page, 'workoutExercises');
   const bench = exercises.find((row) => row.exerciseRef.exerciseId === 'barbell-bench-press')!;

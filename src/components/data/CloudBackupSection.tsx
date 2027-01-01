@@ -37,7 +37,9 @@ export function CloudBackupSection() {
   const status = useSyncExternalStore(subscribeAccount, accountStatus)
   const [visit, setVisit] = useState(0)
   const [check, setCheck] = useState<Check>(null)
-  const [sheet, setSheet] = useState({ open: false, opened: 0 })
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const openerRef = useRef<HTMLButtonElement>(null)
+  const signOutRef = useRef<HTMLButtonElement>(null)
 
   // Cloud requests are possible only while this is mounted. Before the count, so
   // that the count finds the period open.
@@ -67,9 +69,10 @@ export function CloudBackupSection() {
       <div className="flex flex-col items-start gap-1 py-3">
         {status !== 'connected' && (
           <Button
+            ref={openerRef}
             type="button"
             className="h-12 w-full text-base"
-            onClick={() => setSheet(({ opened }) => ({ open: true, opened: opened + 1 }))}
+            onClick={() => setSheetOpen(true)}
           >
             {status === 'off' ? 'Set up cloud backup' : 'Sign in'}
           </Button>
@@ -90,6 +93,7 @@ export function CloudBackupSection() {
         )}
         {status !== 'off' && (
           <Button
+            ref={signOutRef}
             type="button"
             variant="link"
             className="h-12 px-0 text-base"
@@ -99,22 +103,40 @@ export function CloudBackupSection() {
           </Button>
         )}
       </div>
-      {/* Keyed, so that each opening starts with empty fields. */}
       <SignInSheet
-        key={sheet.opened}
-        open={sheet.open}
-        onClose={() => setSheet((current) => ({ ...current, open: false }))}
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        onCloseAutoFocus={(event) => {
+          // A sign-in removes the button that opened the sheet.
+          if (openerRef.current) return
+          event.preventDefault()
+          signOutRef.current?.focus()
+        }}
       />
     </SettingsSection>
   )
 }
 
-function SignInSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+type SignInSheetProps = {
+  open: boolean
+  onClose: () => void
+  onCloseAutoFocus: (event: Event) => void
+}
+
+function SignInSheet({ open, onClose, onCloseAutoFocus }: SignInSheetProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<keyof typeof FAILURES | null>(null)
   const pendingRef = useRef(false)
+
+  // The sheet stays mounted while closed, so nothing typed may outlive it.
+  const close = () => {
+    setEmail('')
+    setPassword('')
+    setFailure(null)
+    onClose()
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -125,7 +147,7 @@ function SignInSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
     const result = await signIn(email, password)
     pendingRef.current = false
     setPending(false)
-    if (result === 'ok' || result === 'cancelled') return onClose()
+    if (result === 'ok' || result === 'cancelled') return close()
     setPassword('')
     setFailure(result)
   }
@@ -134,10 +156,13 @@ function SignInSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
     <Sheet
       open={open}
       onOpenChange={(next) => {
-        if (!next && !pendingRef.current) onClose()
+        if (!next && !pendingRef.current) close()
       }}
     >
-      <SheetContent className="mx-auto max-h-[88dvh] max-w-[560px]">
+      <SheetContent
+        className="mx-auto max-h-[88dvh] max-w-[560px]"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <form className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4" onSubmit={submit}>
           <SheetTitle className="text-base font-semibold">Sign in for cloud backups</SheetTitle>
           <label className="flex flex-col gap-1.5">
@@ -181,7 +206,7 @@ function SignInSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
               type="button"
               variant="secondary"
               disabled={pending}
-              onClick={onClose}
+              onClick={close}
               className="h-12 w-full text-base"
             >
               Cancel

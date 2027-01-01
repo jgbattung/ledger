@@ -48,7 +48,9 @@ export function BodyweightSheet({
   const last = rows?.at(-1)
   const ids = useId()
   const weightRef = useRef<HTMLInputElement>(null)
+  // The sheet is locked while a write runs: the ref changes at once, the state shows it.
   const saving = useRef(false)
+  const [pending, setPending] = useState(false)
 
   const [initial] = useState(() => ({
     weight: entry ? formatWeight(entry.value, unit) : '',
@@ -82,6 +84,7 @@ export function BodyweightSheet({
   }
 
   const change = (field: keyof typeof values, value: string) => {
+    if (saving.current) return
     setValues((prev) => ({ ...prev, [field]: value }))
     setErrors((prev) => ({ ...prev, [field === 'weight' ? 'weight' : 'when']: undefined }))
   }
@@ -103,6 +106,7 @@ export function BodyweightSheet({
     if (entry && !weightChanged && !timeChanged) return onOpenChange(false)
     const measuredAt = entry && !timeChanged ? entry.measuredAt : when.at
     saving.current = true
+    setPending(true)
     try {
       if (entry) {
         await bodyMetrics.update(entry.id, {
@@ -114,6 +118,7 @@ export function BodyweightSheet({
       }
     } catch {
       saving.current = false
+      setPending(false)
       setFailed(true)
       return
     }
@@ -126,7 +131,12 @@ export function BodyweightSheet({
   const badDate = errors.when !== undefined && !badTime
 
   const form = (
-    <Sheet open={open && view === 'form'} onOpenChange={onOpenChange}>
+    <Sheet
+      open={open && view === 'form'}
+      onOpenChange={(next) => {
+        if (!saving.current) onOpenChange(next)
+      }}
+    >
       <SheetContent
         aria-describedby={undefined}
         className="mx-auto max-w-[560px]"
@@ -150,6 +160,7 @@ export function BodyweightSheet({
                 ref={weightRef}
                 type="text"
                 inputMode="decimal"
+                readOnly={pending}
                 value={values.weight}
                 onChange={(event) => change('weight', event.target.value)}
                 aria-invalid={errors.weight ? true : undefined}
@@ -179,6 +190,7 @@ export function BodyweightSheet({
                   </span>
                   <input
                     type={field}
+                    readOnly={pending}
                     value={values[field]}
                     onChange={(event) => change(field, event.target.value)}
                     aria-invalid={invalid || undefined}
@@ -195,8 +207,9 @@ export function BodyweightSheet({
             {failed ? <FieldError alert className="mt-0" message="Couldn't save. Try again." /> : null}
             <button
               type="submit"
+              aria-disabled={pending || undefined}
               className={cn(
-                'flex h-12 w-full shrink-0 items-center justify-center rounded-md text-base font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                'flex h-12 w-full shrink-0 items-center justify-center rounded-md text-base font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:opacity-50',
                 values.weight.trim()
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                   : 'bg-muted text-muted-foreground',
@@ -207,11 +220,13 @@ export function BodyweightSheet({
             {entry ? (
               <button
                 type="button"
+                aria-disabled={pending || undefined}
                 onClick={() => {
+                  if (saving.current) return
                   setDeleteFailed(false)
                   leaveFor('confirm')
                 }}
-                className="flex h-12 w-full shrink-0 items-center justify-center rounded-md text-base font-medium text-destructive outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:text-destructive-tint-foreground"
+                className="flex h-12 w-full shrink-0 items-center justify-center rounded-md text-base font-medium text-destructive outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:opacity-50 dark:text-destructive-tint-foreground"
               >
                 Delete entry
               </button>

@@ -74,28 +74,31 @@ export function fromUnilateral<T extends SetLike>(set: T): T {
  * row, else its last row, else blank. The exercise is L/R when the first
  * previous row was (decision D); each row's sides come from its own row, and
  * a normal row puts its weight and reps on both sides. Partials never carry.
+ * `unilateral` (the exercise setting) makes it L/R whatever the last session
+ * was, with blank sides when there is none.
  */
 export function prefillFor(
   previous: Pick<SetRecord, 'weight' | 'reps' | 'unilateral'>[],
   index: number,
+  unilateral = false,
 ): { weight: number; reps: number; unilateral?: Unilateral } {
   const source = previous[index] ?? previous[previous.length - 1]
-  if (!source) return { weight: BLANK_SET.weight, reps: BLANK_SET.reps }
-  if (!previous[0]?.unilateral) return { weight: source.weight, reps: source.reps }
-  const u = source.unilateral ?? {
-    leftWeight: source.weight,
-    leftReps: source.reps,
-    rightWeight: source.weight,
-    rightReps: source.reps,
+  const { weight, reps } = source ?? BLANK_SET
+  if (!unilateral && !previous[0]?.unilateral) return { weight, reps }
+  const u = source?.unilateral ?? {
+    leftWeight: weight,
+    leftReps: reps,
+    rightWeight: weight,
+    rightReps: reps,
   }
-  const unilateral: Unilateral = {
+  const sides: Unilateral = {
     leftWeight: u.leftWeight,
     leftReps: u.leftReps,
     rightWeight: u.rightWeight,
     rightReps: u.rightReps,
   }
-  const { weight, reps } = unilateralAggregate(unilateral)
-  return { weight, reps, unilateral }
+  const aggregate = unilateralAggregate(sides)
+  return { weight: aggregate.weight, reps: aggregate.reps, unilateral: sides }
 }
 
 /**
@@ -104,12 +107,18 @@ export function prefillFor(
  * weight and reps come from that same previous row when it exists, else weight
  * from the last row and reps blank; RIR is copied from the last row.
  * `orderIndex` is the last live index + 1 (never the row count).
+ * With no row left, a `unilateral` exercise starts again from `prefillFor`.
  */
 export function nextSetFields(
   existing: SetRecord[],
   previous: SetRecord[],
+  unilateral = false,
 ): Pick<SetRecord, 'orderIndex' | 'type' | 'weight' | 'reps' | 'rir' | 'rirIsPlus' | 'unilateral'> {
   const last = existing[existing.length - 1]
+  if (!last && unilateral) {
+    const { rir, rirIsPlus } = BLANK_SET
+    return { orderIndex: 0, type: 'working', rir, rirIsPlus, ...prefillFor(previous, 0, true) }
+  }
   const sameRow = previous[existing.length]
   const unilateralMode = last ? last.unilateral != null : sameRow?.unilateral != null
   const rir = { rir: last?.rir ?? BLANK_SET.rir, rirIsPlus: last?.rirIsPlus ?? BLANK_SET.rirIsPlus }
@@ -121,14 +130,14 @@ export function nextSetFields(
       rightWeight: last?.unilateral?.rightWeight ?? last?.weight ?? BLANK_SET.weight,
       rightReps: 0,
     }
-    const unilateral: Unilateral = {
+    const copy: Unilateral = {
       leftWeight: sides.leftWeight,
       leftReps: sides.leftReps,
       rightWeight: sides.rightWeight,
       rightReps: sides.rightReps,
     }
-    const { weight, reps } = unilateralAggregate(unilateral)
-    return { orderIndex, type: 'working', weight, reps, ...rir, unilateral }
+    const { weight, reps } = unilateralAggregate(copy)
+    return { orderIndex, type: 'working', weight, reps, ...rir, unilateral: copy }
   }
   return {
     orderIndex,

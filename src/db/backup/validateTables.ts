@@ -334,6 +334,17 @@ function rowsAgree(rows: Partial<Rows>): boolean {
     if (!live(workouts).every((workout) => withExercises.has(workout.id))) return false
   }
 
+  // A day never changes program: a mismatch would finish without crediting the day.
+  if (programs && programDays && workouts) {
+    const programIds = new Set(programs.map((program) => program.id))
+    const ownerOfDay = new Map(programDays.map((day) => [day.id, day.programId]))
+    const owned = workouts.every(({ programId = '', programDayId = '' }) => {
+      const owner = ownerOfDay.get(programDayId)
+      return owner === undefined || !programIds.has(programId) || owner === programId
+    })
+    if (!owned) return false
+  }
+
   // Finishing drops unchecked sets, so one last written before the finish lost
   // its check. A later write is a genuine late edit from another tab.
   const finishedAt = new Map(

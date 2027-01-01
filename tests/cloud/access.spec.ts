@@ -6,8 +6,10 @@ import { closeSession, openSession } from './session.ts';
 import { loadTarget, readTarget, type Target } from './stack.ts';
 
 /**
- * Who can reach the stored copies, asked of the real project with real tokens.
- * The project may already hold copies. Each test removes only its own.
+ * Who can reach the stored copies and the synced records, asked of the real
+ * project with real tokens. The project may already hold copies. Each test
+ * removes only its own. Never pass a record to `push_records` here: nothing can
+ * remove a synced record from an account.
  */
 
 const secondAccount = readTarget(process.env).name !== 'production';
@@ -85,9 +87,12 @@ async function expectNoAccess(caller: SupabaseClient, folders: string[]) {
   await caller.from('backup_copies').delete().eq('id', copy.id);
   await files.remove([copy.path]);
   await expectIntact();
+
+  expect((await caller.from('sync_records').select()).data ?? []).toEqual([]);
+  expect((await caller.rpc('push_records', { records: [] })).error?.code).toBe('42501');
 }
 
-test('a signed-out caller cannot list, add, read or remove copies', async () => {
+test('a signed-out caller cannot list, add, read or remove copies, or reach synced records', async () => {
   const caller = createClient(target.url, target.publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -97,7 +102,7 @@ test('a signed-out caller cannot list, add, read or remove copies', async () => 
 
 // Left out on production only, which has no second account.
 if (secondAccount) {
-  test('another account cannot list, add, read or remove copies, even in its own folder', async () => {
+  test('another account cannot list, add, read or remove copies, even in its own folder, or reach synced records', async () => {
     const caller = await openSession(target, 'other');
     try {
       const { data } = await caller.auth.getSession();
@@ -158,4 +163,30 @@ test('the owner cannot overwrite a file, change an entry or set its server time'
   } finally {
     await owner.from('backup_copies').delete().eq('id', backdated.id);
   }
+});
+
+test('the owner reads synced records and can write them only through the upload function', async () => {
+  const records = () => owner.from('sync_records');
+
+  expect((await records().select().limit(1)).error).toBeNull();
+  const upload = await owner.rpc('push_records', { records: [] });
+  expect(upload.error).toBeNull();
+  expect(upload.data).toEqual([]);
+
+  // The table name is unknown and the ID does not exist, so that even with a
+  // wrong grant nothing is stored or changed.
+  const record_id = randomUUID();
+  const insert = await records().insert({
+    owner_id: target.ownerId,
+    table_name: 'unknown',
+    record_id,
+    updated_at: 1,
+    schema_version: 1,
+    data: {},
+  });
+  expect(insert.error?.code).toBe('42501');
+  const change = await records().update({ updated_at: 2 }).eq('record_id', record_id);
+  expect(change.error?.code).toBe('42501');
+  const removal = await records().delete().eq('record_id', record_id);
+  expect(removal.error?.code).toBe('42501');
 });

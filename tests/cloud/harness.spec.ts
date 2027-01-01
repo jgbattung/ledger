@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { highestSeq } from './records.ts';
 import { isBackupWrite } from './requests.ts';
 import { closeSession, openSession } from './session.ts';
 import { loadTarget, type Target } from './stack.ts';
@@ -220,6 +221,16 @@ test.describe('access check through a recorder', () => {
     expect(project.requests.filter(isBackupWrite)).not.toEqual([]);
     expect(project.requests.filter((sent) => sent.includes('/auth/v1/signup'))).toEqual([]);
     await expectPhoneStillSignedIn();
+  });
+
+  // Nothing can remove a synced record from the owner's account.
+  test('on production checks the upload function but stores no synced record', async () => {
+    const before = await highestSeq(phone);
+
+    await cloudCheck({ ...stackVariables(), CLOUD_TARGET: 'production' });
+
+    expect(project.requests).toContain('POST /rest/v1/rpc/push_records');
+    expect(await highestSeq(phone)).toBe(before);
   });
 
   test('with a wrong second password stops before any write and leaves the phone signed in', async () => {

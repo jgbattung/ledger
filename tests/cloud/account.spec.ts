@@ -633,13 +633,16 @@ test.describe('after leaving Data & export', () => {
     await mark(page);
     await page.getByRole('link', { name: 'Back to More' }).click();
     await ageSession(page);
-    await block(context);
+    // The first attempt fails, and its retry stays unanswered.
+    await context.route(isProvider, (route) => (renewals() > 1 ? undefined : route.abort()));
     requests.length = 0;
     await page.getByRole('link', { name: 'Data & export' }).click();
-    await expect.poll(renewals).toBeGreaterThan(1);
+    await expect.poll(renewals).toBe(2);
 
+    // Leaving cancels the retry, which shows that the visit has ended.
+    const cancelled = context.waitForEvent('requestfailed', { timeout: 10_000 });
     await page.getByRole('link', { name: 'Back to More' }).click();
-    await expect(page.getByRole('heading', { name: 'More' })).toBeVisible();
+    await cancelled;
     requests.length = 0;
     await page.clock.runFor(30_000);
     expect(requests).toEqual([]);

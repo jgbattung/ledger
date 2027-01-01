@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readStore } from './workout-loop-helpers';
 
 test('boots and navigates every bottom tab', async ({ page }) => {
   await page.goto('/');
@@ -66,6 +67,8 @@ test('setting persists through reload via real IndexedDB', async ({ page }) => {
   await expect(
     page.getByText('Default RIR').locator('..').locator('..').getByText('1', { exact: true }),
   ).toBeVisible();
+  // The screen shows the value before it is saved.
+  await expect.poll(async () => (await readStore(page, 'settings'))[0].defaultRir).toBe(1);
 
   await page.reload();
 

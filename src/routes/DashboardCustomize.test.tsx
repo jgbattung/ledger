@@ -106,6 +106,39 @@ describe('Customize', () => {
     )
   })
 
+  it('offers Bodyweight without placing it, then stores it added, moved and removed, also after a reload', async () => {
+    const own = [{ type: 'records' }, { type: 'consistency' }]
+    await storeLayout(own)
+    let view = render(<App />)
+    await waitFor(() => expect(widgetTitles()).toEqual(['Recent records', 'Consistency']))
+    const user = userEvent.setup()
+    await press(user, 'Customize dashboard')
+    await expectRows(['Recent records', 'Consistency'])
+
+    await press(user, 'Add widget')
+    const sheet = within(await screen.findByRole('dialog'))
+    const offer = sheet.getByRole('button', { name: /^Bodyweight\s*Your last 3 months$/ })
+    await expectStored(own)
+    await user.click(offer)
+    await expectRows(['Recent records', 'Consistency', 'Bodyweight'])
+    await expectStored([...own, { type: 'bodyweight' }])
+
+    await press(user, 'Move Bodyweight up')
+    await expectRows(['Recent records', 'Bodyweight', 'Consistency'])
+    await expectStored([own[0], { type: 'bodyweight' }, own[1]])
+    view = reload(view)
+    await waitFor(() =>
+      expect(widgetTitles()).toEqual(['Recent records', 'Bodyweight', 'Consistency']),
+    )
+
+    await press(user, 'Customize dashboard')
+    await press(user, 'Remove Bodyweight')
+    await expectRows(['Recent records', 'Consistency'])
+    await expectStored(own)
+    reload(view)
+    await waitFor(() => expect(widgetTitles()).toEqual(['Recent records', 'Consistency']))
+  })
+
   it('removes the exercise widget only after a confirmation', async () => {
     await storeLayout([{ type: 'records' }, exercise(BENCH)])
     const { user } = await openCustomize()

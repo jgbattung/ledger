@@ -320,6 +320,14 @@ function rowsAgree(rows: Partial<Rows>): boolean {
   if (programs && programDays) {
     const withDays = new Set(live(programDays).map((day) => day.programId))
     if (!live(programs).every((program) => withDays.has(program.id))) return false
+    // The app empties the list when a pass completes, so a full one would never clear.
+    const passIsFull = live(programs).some((program) => {
+      const done = new Set(program.completedDayIds)
+      return live(programDays)
+        .filter((day) => day.programId === program.id)
+        .every((day) => done.has(day.id))
+    })
+    if (passIsFull) return false
   }
   if (workouts && workoutExercises) {
     const withExercises = new Set(live(workoutExercises).map((row) => row.workoutId))

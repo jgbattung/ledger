@@ -13,6 +13,7 @@ import { entryDate, entryTime } from '@/body/bodyweight'
 import { seriesDot, timeAxis, tipBox, valueAxis } from '@/components/library/ProgressCharts'
 import { now } from '@/db/ids'
 import type { BodyMetric, Unit } from '@/db/types'
+import { cn } from '@/lib/utils'
 import { formatWeight, toDisplay, unitLabel } from '@/workouts/units'
 
 type Datum = { at: number; value: number; kg: number }
@@ -45,10 +46,12 @@ export function BodyweightChart({
   entries,
   unit,
   allRange = false,
+  compact = false,
 }: {
   entries: BodyMetric[]
   unit: Unit
   allRange?: boolean
+  compact?: boolean
 }) {
   const data: Datum[] = entries.map((entry) => ({
     at: entry.measuredAt,
@@ -65,7 +68,11 @@ export function BodyweightChart({
 
   return (
     // Recharts makes its layers focusable, so a tap would outline the plot.
-    <div className="h-[200px] [&_g]:outline-none" role="img" aria-label={label}>
+    <div
+      className={cn('[&_g]:outline-none', compact ? 'h-[130px]' : 'h-[200px]')}
+      role="img"
+      aria-label={label}
+    >
       <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={data}

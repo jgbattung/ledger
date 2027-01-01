@@ -126,7 +126,7 @@ const exerciseWidget = object<ExerciseWidget>({
 })
 const plainWidget = object<PlainWidget>({
   type: choice<PlainWidget['type']>({
-    consistency: true, volume: true, records: true, muscles: true, recent: true,
+    consistency: true, volume: true, records: true, muscles: true, recent: true, bodyweight: true,
   }),
 })
 const widget: Check = (value) => exerciseWidget(value) || plainWidget(value)

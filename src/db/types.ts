@@ -162,7 +162,7 @@ export type Photo = BaseRecord & {
 
 /** One Dashboard widget below today's card (LG-072); each type at most once. */
 export type WidgetConfig =
-  | { type: 'consistency' | 'volume' | 'records' | 'muscles' | 'recent' }
+  | { type: 'consistency' | 'volume' | 'records' | 'muscles' | 'recent' | 'bodyweight' }
   | { type: 'exercise'; exerciseRef: ExerciseRef }
 
 /** Never exported. `generation` changes on erase and restore, `revision` on every user edit. */

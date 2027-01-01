@@ -54,12 +54,12 @@ Sync is a background replication layer between Dexie and Supabase. It must never
 - **Record shape:** every record carries `id` (UUIDv4, generated client-side), `createdAt`, `updatedAt` (ms epoch). `updatedAt` is set on every local write. No auto-increment primary keys anywhere.
 - **Deletes are soft deletes** (`deletedAt` nullable timestamp) on all user-data tables; queries filter `deletedAt == null`. Soft deletes replicate like any other update, so deletions propagate across devices. Hard-purge only via explicit "erase data" in Settings (local only; remote wipe is a separate confirm).
 - **Change tracking (outbox):** the repository layer marks every written record dirty (`syncState` table, §3.14). The sync engine drains the outbox when online.
-- **Push:** upsert dirty records to Supabase Postgres (tables mirror §3), keyed by `id`.
-- **Pull:** fetch remote records with `updated_at > lastPulledAt` per table; apply locally.
+- **Push:** dirty records go to one generic Supabase table, `sync_records`, as JSON, through the function `push_records`. A record is stored only when its `updatedAt` is later than the stored one, and the reply returns the stored version of the others.
+- **Pull:** download records with a server sequence number above the last one received, never by `updatedAt`, because a device that was offline uploads old times late.
 - **Conflict resolution:** last-write-wins per record by comparing `updatedAt`; the loser is discarded. Acceptable for a single user on two devices.
 - **Blobs:** progress photos upload to Supabase Storage (path = photo `id`); the Postgres row stores the storage path. Blob download is lazy/on-demand on the second device.
 - **Triggers:** sync runs on app start, on regaining connectivity (`online` event), after workout finish, and via manual "Sync now" in Settings. Never blocks the UI.
-- **Auth:** one Supabase account (email + password), login once per device, session persisted. All tables protected by RLS scoped to that user id.
+- **Auth:** one Supabase account (email + password), login once per device, session persisted. The table is protected by row security for the one configured owner.
 - **Environments:** two Supabase projects — `ledger-test` (used for all development and the pre-launch testing months) and `ledger-prod`. The active environment is a build-time env var; test builds are visibly badged.
 
 ---
@@ -250,9 +250,9 @@ Global rule — **ANA-0 (amended — scoped E1RM exception)**: **E1RM (estimated
 Architecture per §2.3. Sync must be invisible when offline: every prior requirement passes with the network permanently disabled.
 
 - **SYNC-1** — One-time login per device (Supabase Auth, email + password); session persists across restarts. The app is fully usable before/without login — sync features simply stay off. *Accept: fresh install works logged-out; login enables sync without data loss.*
-- **SYNC-2** — Supabase Postgres tables mirror the Dexie schema (§3.2–3.12), keyed by client UUID, with RLS restricting all rows to Ji's user id. *Accept: anon/other-user requests are rejected; authed requests round-trip.*
+- **SYNC-2** - One `sync_records` table holds every synced record as JSON, keyed by owner, table and record ID. Only the configured owner can read it, and only `push_records` writes it. *Accept: anon/other-user requests are rejected; authed requests round-trip; a second account is rejected.*
 - **SYNC-3** — Push: every local write marks the record dirty (§3.14); the engine upserts dirty records when online and clears them on success. Failures retry with backoff; the outbox survives app restarts. *Accept: log a workout in airplane mode; on reconnect it appears in Supabase unprompted.*
-- **SYNC-4** — Pull: per table, fetch records with `updated_at > lastPulledAt` and apply locally; `lastPulledAt` advances only on success. *Accept: edit on device A; device B shows it after its next sync.*
+- **SYNC-4** - Pull: fetch records by the server's sequence number and apply locally; the position advances only on success. *Accept: edit on device A; device B shows it after its next sync.*
 - **SYNC-5** — Conflicts resolve last-write-wins per record by `updatedAt`; no merge UI, no user prompt. *Accept: edit the same workout offline on both devices; the later edit wins everywhere after both sync.*
 - **SYNC-6** — Soft deletes replicate as updates, so deletions propagate across devices; `syncState` itself never replicates. *Accept: delete a program on A; it disappears from B after sync.*
 - **SYNC-7** — Progress photo blobs upload to Supabase Storage (path = photo id); rows carry the path; blobs download lazily on other devices. *Accept: photo taken on phone becomes viewable on laptop.*

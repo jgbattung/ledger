@@ -1,4 +1,4 @@
-import { useId, useState, type ComponentType } from 'react'
+import { useState, type ComponentType } from 'react'
 import { ArrowUpDown, Copy, Equal, Moon, Pencil, Trash2 } from 'lucide-react'
 import { ReorderSheet } from '@/components/programs/ReorderSheet'
 import { ConfirmSheet } from '@/components/ui/confirm-sheet'
@@ -11,50 +11,37 @@ type ChipProps = {
   label: string
   icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' }>
   onClick?: () => void
-  /** Approved but owned by a later story: dashed, muted, genuinely disabled. */
-  soon?: boolean
   destructive?: boolean
   disabled?: boolean
 }
 
 /** 36px visual chip inside a 44px hit area. */
-function Chip({ label, icon: Icon, onClick, soon, destructive, disabled }: ChipProps) {
-  const hintId = useId()
+function Chip({ label, icon: Icon, onClick, destructive, disabled }: ChipProps) {
   return (
-    <>
     <button
       type="button"
-      disabled={soon || disabled}
+      disabled={disabled}
       onClick={onClick}
-      aria-describedby={soon ? hintId : undefined}
       className="group flex h-touch-min shrink-0 items-center outline-none"
     >
       <span
         className={cn(
           'flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors group-focus-visible:ring-[3px] group-focus-visible:ring-ring/50',
-          soon
-            ? 'border-dashed border-border text-muted-foreground'
-            : destructive
-              ? 'border-border text-destructive'
-              : 'border-border text-foreground group-hover:bg-accent',
-          disabled && !soon && 'text-muted-foreground',
+          destructive
+            ? 'border-border text-destructive'
+            : 'border-border text-foreground group-hover:bg-accent',
+          disabled && 'text-muted-foreground',
         )}
       >
         <Icon className="size-4" aria-hidden="true" />
         {label}
       </span>
     </button>
-      {soon ? (
-        <span id={hintId} className="sr-only">
-          Coming soon
-        </span>
-      ) : null}
-    </>
   )
 }
 
 /**
- * The five day action chips: Rename, Re-order, Duplicate (soon),
+ * The five day action chips: Rename, Re-order, Duplicate,
  * Change to Rest, Remove. Rest days hide Change to Rest and Re-order.
  */
 export function DayActions({
@@ -62,6 +49,7 @@ export function DayActions({
   isOnlyDay,
   onRename,
   onReorder,
+  onDuplicate,
   onChangeToRest,
   onRemove,
 }: {
@@ -69,6 +57,7 @@ export function DayActions({
   isOnlyDay: boolean
   onRename: (name: string) => void
   onReorder: (orderedIds: string[]) => void
+  onDuplicate: () => void
   onChangeToRest: () => void
   onRemove: () => void
 }) {
@@ -92,7 +81,7 @@ export function DayActions({
             onClick={() => setReorderOpen(true)}
           />
         )}
-        <Chip label="Duplicate" icon={Copy} soon />
+        <Chip label="Duplicate" icon={Copy} onClick={onDuplicate} />
         {rest ? null : <Chip label="Change to Rest" icon={Moon} onClick={() => setRestOpen(true)} />}
         <Chip
           label="Remove"

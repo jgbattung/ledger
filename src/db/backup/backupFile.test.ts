@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseBackup, serializeBackup } from '@/db/backup/backupFile'
 import { db } from '@/db/ledger'
-import { dataTransfer, settings } from '@/db/repos'
+import { customExercises, dataTransfer, settings } from '@/db/repos'
 import { resetDb, STORED_ROWS } from '@/db/test-utils'
 import type { BaseRecord, Photo } from '@/db/types'
 
@@ -81,5 +81,24 @@ describe('backup file', () => {
     expect(restored.map(({ type }) => type)).toEqual(['image/jpeg', 'image/webp'])
     const bytes = await Promise.all(restored.map((image) => image.arrayBuffer()))
     expect(bytes.map((buffer) => [...new Uint8Array(buffer)])).toEqual([[...image], [...thumbnail]])
+  })
+
+  it('restores a Unilateral exercise with its setting from a file this app made', async () => {
+    await settings.getOrInit()
+    const { id } = await customExercises.create({
+      name: 'One-Arm Pulldown',
+      primaryMuscles: ['lats'],
+      secondaryMuscles: [],
+      unilateral: true,
+    })
+    const file = await serializeBackup(await dataTransfer.exportSnapshot())
+    await db.customExercises.clear()
+
+    const restore = async () => {
+      const snapshot = parseBackup(await file.text(), dataTransfer.schema())
+      await dataTransfer.restoreSnapshot(snapshot, (await dataTransfer.exportSnapshot()).state)
+      return (await customExercises.get(id))?.unilateral
+    }
+    await expect(restore()).resolves.toBe(true)
   })
 })

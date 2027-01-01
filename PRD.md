@@ -72,7 +72,7 @@ Database name: `ledger`. All tables keyed on `id` (UUID string). All entities in
 The `free-exercise-db` JSON is bundled as a static asset and loaded into memory (not necessarily into Dexie; implementer's choice, but IDs must be stable — use the dataset's `id`/slug). Fields consumed: `name`, `primaryMuscles[]`, `secondaryMuscles[]`, `category`, `mechanic`, `instructions[]`, `images[]`, `equipment` (display-only tag).
 
 ### 3.2 `customExercises`
-`name`, `primaryMuscles[]`, `secondaryMuscles[]`, `equipmentTag?` (free text, display-only), `notes?`.
+`name`, `primaryMuscles[]`, `secondaryMuscles[]`, `equipmentTag?` (free text, display-only), `notes?`, `unilateral?` (true only; absent means bilateral).
 Custom and bundled exercises share one union type `ExerciseRef = { source: 'db' | 'custom', exerciseId }` used everywhere an exercise is referenced.
 
 ### 3.3 `exerciseMeta`
@@ -148,7 +148,7 @@ Conventions: "MUST" requirements are v1 acceptance criteria. Each requirement is
 - **LIB-3** — Library supports filters: primary muscle group, category, and equipment tag; filters combine (AND) and combine with search. *Accept: filter Chest + Barbell shows only matching exercises.*
 - **LIB-4** — Equipment is a **display-only tag** used for search/filter. There is no equipment entity, no CRUD, no gym profiles, no plate math anywhere in the app. *Accept: code search finds no equipment mutation path.*
 - **LIB-5** — Exercise detail page shows: name, primary muscles, secondary muscles, category/mechanic, instructions/cues, and demo images. *Accept: open any bundled exercise; all populated fields render.*
-- **LIB-6** — Custom exercises: create, edit, delete with fields name (required), primary muscles (≥1 required), optional secondary muscles, optional equipment tag, mechanic (compound/isolation), optional notes; category defaults to `strength`. Custom exercises appear in the library alongside bundled ones and are selectable everywhere an exercise can be chosen. *Accept: create "SSB Squat", find it via search, add it to a program, log it.*
+- **LIB-6** — Custom exercises: create, edit, delete with fields name (required), primary muscles (≥1 required), optional secondary muscles, optional equipment tag, mechanic (compound/isolation), movement (bilateral/unilateral, default bilateral), optional notes; category defaults to `strength`. Custom exercises appear in the library alongside bundled ones and are selectable everywhere an exercise can be chosen. *Accept: create "SSB Squat", find it via search, add it to a program, log it.*
 - **LIB-7** — Deleting a custom exercise soft-deletes it; historical sets logged against it remain intact and its history stays viewable from those workouts. *Accept: delete a logged custom exercise; past workout still renders it.*
 - **LIB-8** — Favorites: any exercise (bundled or custom) can be toggled favorite; a Favorites filter/section surfaces them first in pickers. *Accept: favorite an exercise; it appears in the Favorites group of the program-builder picker.*
 - **LIB-9** — Per-exercise history: from the exercise detail page, view every past logged set for that exercise, grouped by workout, newest first. *Accept: log sets across two workouts; history shows both sessions.*
@@ -173,7 +173,7 @@ Conventions: "MUST" requirements are v1 acceptance criteria. Each requirement is
 - **LOG-1** — Start a workout from: (a) the active program's current day (one tap from home), or (b) any day of any saved program. There is no blank/ad-hoc path — every workout originates from a program day. *Accept: both entry points create an in-progress workout.*
 - **LOG-2** — Per-set logging fields: weight, reps, **RIR on a 0–6+ scale defaulting to 0** ("6+" is a distinct selectable value). *Accept: log a set with RIR 6+; it round-trips.*
 - **LOG-3** — Partial reps: a set can record an integer count of partial reps in addition to full reps; displayed as e.g. "8 + 2 partials". *Accept: log 8 reps + 2 partials; summary and history show both.*
-- **LOG-4** — Unilateral logging: a set can be toggled to left/right mode capturing separate left and right weight and reps. *Accept: log L 20×12 / R 20×10; both persist and display.*
+- **LOG-4** — Unilateral logging: a set can be toggled to left/right mode capturing separate left and right weight and reps. A custom exercise set as unilateral starts every new workout in left/right mode. *Accept: log L 20×12 / R 20×10; both persist and display.*
 - **LOG-5** — Program-day workouts pre-populate exercises with their target sets, showing rep range and RIR target per set; targets are a snapshot taken at workout start. *Accept: edit the program mid-workout; the in-progress workout's targets don't change.*
 - **LOG-6** — For analytics, a unilateral set counts as **one set**; its "weight" for records/charts is the max of left/right weight and its "reps" the corresponding side's reps. *Accept: L 20×12 / R 22×10 contributes 22×10.*
 - **LOG-7** — Add or remove sets on the fly for any exercise mid-workout. *Accept: planned 3 sets; add a 4th and delete the 2nd.*

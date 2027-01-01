@@ -140,6 +140,7 @@ const ROWS: Record<string, Check> = {
     equipmentTag: optional(equipment),
     mechanic: optional(choice<Mechanic>({ compound: true, isolation: true })),
     notes: optional(string),
+    unilateral: optional(boolean),
   }),
   exerciseMeta: object<ExerciseMeta>({
     ...record,

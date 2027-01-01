@@ -47,6 +47,20 @@ beforeEach(() => {
         dispatchEvent: () => false,
       }) as unknown as MediaQueryList,
   )
+
+  // jsdom has no Web Locks. Callbacks run one at a time, and a rejected one
+  // releases the lock for the next.
+  let held: Promise<unknown> = Promise.resolve()
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request<T>(_name: string, run: () => T | Promise<T>): Promise<T> {
+        const result = held.then(run)
+        held = result.catch(() => {})
+        return result
+      },
+    },
+  })
 })
 
 afterEach(() => {

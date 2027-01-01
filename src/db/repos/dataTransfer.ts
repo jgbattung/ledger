@@ -5,6 +5,7 @@ import { newId, now } from '@/db/ids'
 import { isCustomized, settings } from '@/db/repos/settings'
 import { workouts, WorkoutInProgressError } from '@/db/repos/workouts'
 import type { BaseRecord, LocalRevision, Settings } from '@/db/types'
+import { withAccountLock } from '@/lib/accountLock'
 import { STORAGE_KEYS } from '@/lib/storageKeys'
 
 export type BackupSnapshot = {
@@ -174,11 +175,15 @@ export const dataTransfer = {
   /**
    * Hard-deletes every row of every table in one transaction, then removes the
    * app's localStorage keys. A failed erase keeps both. Does not reload.
+   * Holds the account lock throughout, so that no tab can store a cloud session
+   * between the two.
    */
   async eraseAll(): Promise<void> {
-    await db.transaction('rw', db.tables, async () => {
-      for (const table of db.tables) await table.clear()
+    await withAccountLock(async () => {
+      await db.transaction('rw', db.tables, async () => {
+        for (const table of db.tables) await table.clear()
+      })
+      for (const key of Object.values(STORAGE_KEYS)) localStorage.removeItem(key)
     })
-    for (const key of Object.values(STORAGE_KEYS)) localStorage.removeItem(key)
   },
 }

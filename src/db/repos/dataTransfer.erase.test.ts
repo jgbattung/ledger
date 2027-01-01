@@ -10,6 +10,9 @@ const APP_KEYS = [
   'ledger-rest-timer',
   'ledger.pendingNotes',
   'ledger-share-template',
+  'ledger-cloud-session',
+  'ledger-cloud-connected',
+  'ledger-cloud-sign-in',
 ]
 
 /** Every row of every table, the outbox included. */
@@ -48,8 +51,21 @@ describe('dataTransfer.eraseAll', () => {
     for (const [name, rows] of Object.entries(await readDatabase())) {
       expect(rows, name).toEqual([])
     }
-    expect(readAppKeys()).toEqual([null, null, null, null])
+    expect(readAppKeys()).toEqual(APP_KEYS.map(() => null))
     expect(localStorage.getItem('unrelated')).toBe('keep me')
+  })
+
+  it('keeps the cloud account locked until its keys are gone, so no other tab can store a session meanwhile', async () => {
+    const erase = dataTransfer.eraseAll()
+    // What the next holder of the lock finds, such as a sign-in in another tab.
+    const found = await navigator.locks.request('ledger-cloud-account', async () => ({
+      keys: readAppKeys(),
+      database: await readDatabase(),
+    }))
+    await erase
+
+    expect(found.keys).toEqual(APP_KEYS.map(() => null))
+    for (const [name, rows] of Object.entries(found.database)) expect(rows, name).toEqual([])
   })
 
   it("rejects and keeps every table and the app's keys when a clear fails partway", async () => {

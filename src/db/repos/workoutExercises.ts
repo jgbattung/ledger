@@ -1,6 +1,7 @@
 import { db } from '@/db/ledger'
 import { newId, now } from '@/db/ids'
 import { createRepo } from '@/db/repos/base'
+import { customExercises } from '@/db/repos/customExercises'
 import { markDirty } from '@/db/repos/syncState'
 import { workouts, type WorkoutSession } from '@/db/repos/workouts'
 import { BLANK_SET, prefillFor } from '@/workouts/model'
@@ -93,7 +94,7 @@ export const workoutExercises = {
   async insert(workoutId: string, refs: ExerciseRef[], position: InsertPosition): Promise<string[]> {
     return db.transaction(
       'rw',
-      [db.workouts, db.workoutExercises, db.sets, db.settings, db.syncState],
+      [db.workouts, db.workoutExercises, db.sets, db.customExercises, db.settings, db.syncState],
       async () => {
       await requireInProgress(workoutId)
       if (refs.length === 0) throw new Error('Pick at least one exercise')
@@ -131,10 +132,11 @@ export const workoutExercises = {
         await db.workoutExercises.put(row)
         await markDirty('workoutExercises', row.id)
         const previous = await workouts.previousSets(row.exerciseRef, workoutId)
+        const unilateral = await customExercises.isUnilateral(row.exerciseRef)
         let firstWeight = 0
         for (let i = 0; i < Math.max(previous.length, 1); i += 1) {
           const setId = newId()
-          const fill = prefillFor(previous, i)
+          const fill = prefillFor(previous, i, unilateral)
           if (i === 0) firstWeight = fill.weight
           await db.sets.put({
             id: setId,
@@ -201,7 +203,7 @@ export const workoutExercises = {
   ): Promise<WorkoutSession['exercises'][number]> {
     return db.transaction(
       'rw',
-      [db.workoutExercises, db.sets, db.workouts, db.settings, db.syncState],
+      [db.workoutExercises, db.sets, db.workouts, db.customExercises, db.settings, db.syncState],
       async () => {
       const existing = await db.workoutExercises.get(id)
       if (!existing || existing.deletedAt != null) throw new Error('Exercise not found')
@@ -225,10 +227,11 @@ export const workoutExercises = {
 
       if (mode === 'reset') {
         const previous = await workouts.previousSets(newRef, existing.workoutId)
+        const isUnilateral = await customExercises.isUnilateral(newRef)
         const ordered = [...live].sort((a, b) => a.orderIndex - b.orderIndex)
         for (const [index, set] of ordered.entries()) {
           const { partialReps: _partial, unilateral: _unilateral, ...kept } = set
-          const reset = { ...kept, ...BLANK_SET, ...prefillFor(previous, index), updatedAt: timestamp }
+          const reset = { ...kept, ...BLANK_SET, ...prefillFor(previous, index, isUnilateral), updatedAt: timestamp }
           await db.sets.put(reset)
           await markDirty('sets', set.id)
         }

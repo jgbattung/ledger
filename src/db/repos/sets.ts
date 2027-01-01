@@ -1,6 +1,7 @@
 import { db } from '@/db/ledger'
 import { now } from '@/db/ids'
 import { createRepo } from '@/db/repos/base'
+import { customExercises } from '@/db/repos/customExercises'
 import { markDirty } from '@/db/repos/syncState'
 import { workouts } from '@/db/repos/workouts'
 import { canCheck, nextSetFields } from '@/workouts/model'
@@ -65,14 +66,18 @@ export const sets = {
   async add(workoutExerciseId: string): Promise<SetRecord> {
     return db.transaction(
       'rw',
-      [db.sets, db.workouts, db.workoutExercises, db.settings, db.syncState],
+      [db.sets, db.workouts, db.workoutExercises, db.customExercises, db.settings, db.syncState],
       async () => {
         const existing = await sets.listByWorkoutExercise(workoutExerciseId)
         const exercise = await db.workoutExercises.get(workoutExerciseId)
         const previous = exercise
           ? await workouts.previousSets(exercise.exerciseRef, exercise.workoutId)
           : []
-        return baseRepo.create({ workoutExerciseId, ...nextSetFields(existing, previous) })
+        const unilateral = exercise
+          ? await customExercises.isUnilateral(exercise.exerciseRef)
+          : false
+        const fields = nextSetFields(existing, previous, unilateral)
+        return baseRepo.create({ workoutExerciseId, ...fields })
       },
     )
   },

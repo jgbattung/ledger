@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { customExercises } from '@/db/repos/customExercises'
@@ -271,10 +271,80 @@ describe('CustomExerciseFormPage', () => {
     const user = userEvent.setup()
     renderForm('/exercises/new')
     await screen.findByLabelText('Name')
-    const radios = screen.getAllByRole('radio')
+    const radios = within(screen.getByRole('radiogroup', { name: 'Mechanic' })).getAllByRole('radio')
     expect(radios.every((r) => r.getAttribute('aria-checked') === 'false')).toBe(true)
     await user.click(screen.getByRole('radio', { name: 'Isolation' }))
     expect(form().draft.mechanic).toBe('isolation')
+  })
+
+  describe('Movement', () => {
+    /** The label of the selected option; undefined when the field is missing or has none. */
+    const movement = () =>
+      screen
+        .queryAllByRole('radio', { checked: true })
+        .find((radio) => radio.closest('[role="radiogroup"]')?.getAttribute('aria-label') === 'Movement')?.textContent
+    const choose = (name: 'Bilateral' | 'Unilateral') => userEvent.click(screen.getByRole('radio', { name }))
+
+    it('a new exercise is Bilateral unless Unilateral is chosen, and the choice is stored', async () => {
+      const first = renderForm('/exercises/new?name=Pulldown')
+      await screen.findByLabelText('Name')
+      expect(movement()).toBe('Bilateral')
+      act(valid)
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(first.state.location.pathname).toMatch(/^\/exercises\/custom\//))
+      cleanup()
+
+      const second = renderForm('/exercises/new?name=One-Arm%20Pulldown')
+      await screen.findByLabelText('Name')
+      act(valid)
+      await choose('Unilateral')
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(second.state.location.pathname).toMatch(/^\/exercises\/custom\//))
+
+      const stored = (await customExercises.list()).map((row) => [row.name, row.unilateral])
+      expect(Object.fromEntries(stored)).toEqual({ Pulldown: undefined, 'One-Arm Pulldown': true })
+    })
+
+    it('Edit shows the stored choice and saves a change in both directions', async () => {
+      // Saved without the setting, as every exercise from before it existed.
+      const row = await seedSsb()
+      const change = async (from: string, to: 'Bilateral' | 'Unilateral') => {
+        const router = renderForm(`/exercises/custom/${row.id}/edit`, { from: `/exercises/custom/${row.id}` })
+        await screen.findByRole('heading', { name: 'Edit exercise' })
+        expect(movement()).toBe(from)
+        await choose(to)
+        await userEvent.click(saveButton())
+        await waitFor(() => expect(router.state.location.pathname).toBe(`/exercises/custom/${row.id}`))
+        cleanup()
+        return (await customExercises.get(row.id))?.unilateral
+      }
+      expect(await change('Bilateral', 'Unilateral')).toBe(true)
+      expect(await change('Unilateral', 'Bilateral')).toBeUndefined()
+    })
+
+    it('Duplicate copies it from a custom exercise, and a built-in one starts as Bilateral', async () => {
+      const row = await seedSsb()
+      await customExercises.update(row.id, { unilateral: true })
+      await resetAndHydrateCustomExercises()
+      renderForm(`/exercises/new?from=custom:${row.id}`)
+      expect(await screen.findByLabelText('Name')).toHaveValue('SSB Squat copy')
+      expect(movement()).toBe('Unilateral')
+      cleanup()
+      form().reset()
+
+      renderForm('/exercises/new?from=db:barbell-squat')
+      expect(await screen.findByLabelText('Name')).toHaveValue('Barbell Squat copy')
+      expect(movement()).toBe('Bilateral')
+    })
+
+    it('changing only Movement asks before leaving', async () => {
+      renderForm('/exercises/new')
+      await screen.findByLabelText('Name')
+      expect(movement()).toBe('Bilateral')
+      await choose('Unilateral')
+      await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+      expect(within(await screen.findByRole('dialog')).getByText('Discard this exercise?')).toBeInTheDocument()
+    })
   })
 })
 

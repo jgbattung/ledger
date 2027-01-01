@@ -3,6 +3,7 @@ import { workouts } from '@/db/repos'
 import { newId, now } from '@/db/ids'
 import { LastExerciseError, type InsertPosition } from '@/db/repos/workoutExercises'
 import { refKey } from '@/exercises/listing'
+import { getCustomExercise } from '@/stores/customExerciseStore'
 import type { ExerciseRef, Set as SetRecord, Unit, Workout } from '@/db/types'
 import type { PadState, SessionExercise } from '@/stores/sessionStore'
 import {
@@ -29,6 +30,9 @@ import {
 type Draft = { workout: Workout; exercises: SessionExercise[] }
 
 export type EditLoadResult = 'ready' | 'missing' | 'in_progress'
+
+const isUnilateral = (ref: ExerciseRef) =>
+  ref.source === 'custom' && getCustomExercise(ref.exerciseId)?.unilateral === true
 
 type EditState = {
   workoutId: string | null
@@ -202,7 +206,11 @@ export const useWorkoutEditStore = create<EditState>((set, get) => {
         updatedAt: timestamp,
         deletedAt: null,
         workoutExerciseId,
-        ...nextSetFields(entry.sets, previousByExercise[workoutExerciseId] ?? []),
+        ...nextSetFields(
+          entry.sets,
+          previousByExercise[workoutExerciseId] ?? [],
+          isUnilateral(entry.exercise.exerciseRef),
+        ),
       }
       mapExercises((exercises) =>
         exercises.map((item) =>
@@ -243,6 +251,7 @@ export const useWorkoutEditStore = create<EditState>((set, get) => {
         const previous = await workouts.previousSets(exerciseRef, workoutId, draft.workout.startedAt)
         const exerciseId = newId()
         previousByExercise[exerciseId] = previous
+        const unilateral = isUnilateral(exerciseRef)
         created.push({
           exercise: {
             id: exerciseId,
@@ -262,7 +271,7 @@ export const useWorkoutEditStore = create<EditState>((set, get) => {
             orderIndex: i,
             type: 'working' as const,
             ...BLANK_SET,
-            ...prefillFor(previous, i),
+            ...prefillFor(previous, i, unilateral),
           })),
           warmups: [],
         })

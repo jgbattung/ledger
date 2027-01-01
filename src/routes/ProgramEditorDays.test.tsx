@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { resetDb } from '@/db/test-utils'
+import { programs } from '@/db/repos'
+import { emptyDraft } from '@/programs/model'
 import { selectIsDirty, useProgramDraftStore } from '@/stores/programDraftStore'
-import { renderEditor, seedProgram } from './editorTestUtils'
+import { ref, renderEditor, seedProgram } from './editorTestUtils'
 
 const TWO_DAYS = [
   { name: 'Push', ids: ['barbell-bench-press', 'pull-up'] },
@@ -23,12 +25,11 @@ describe('ProgramEditorPage - day actions and exercises', () => {
     useProgramDraftStore.getState().reset()
   })
 
-  it('shows the five chips with exact names; Duplicate is disabled and Re-order is enabled', async () => {
+  it('shows the five chips with exact names, all enabled', async () => {
     await open()
-    for (const name of ['Rename', 'Re-order', 'Change to Rest', 'Remove']) {
+    for (const name of ['Rename', 'Re-order', 'Duplicate', 'Change to Rest', 'Remove']) {
       expect(screen.getByRole('button', { name })).toBeEnabled()
     }
-    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeDisabled()
   })
 
   it('Rename updates the day tab', async () => {
@@ -170,5 +171,120 @@ describe('ProgramEditorPage - day actions and exercises', () => {
     await open()
     const link = screen.getByRole('link', { name: 'Add exercises' })
     expect(link).toHaveAttribute('href', expect.stringMatching(/^\/programs\/.+\/exercises\?day=.+/))
+  })
+
+  describe('Duplicate', () => {
+    // Every target has its own value, so a dropped or swapped field shows.
+    const BENCH = {
+      exerciseRef: ref('barbell-bench-press'),
+      workingSets: 4,
+      repMin: 6,
+      repMax: 10,
+      rirTarget: 2,
+      restSeconds: 150,
+      warmupSetCount: 1,
+      notes: 'Pause at the bottom',
+    }
+    const PULL_UP = { exerciseRef: ref('pull-up'), workingSets: 3, repMin: 8, repMax: 12 }
+
+    /** Push (day notes, two exercises), Rest and Legs, opened on Push. */
+    async function openSaved() {
+      const draft = emptyDraft()
+      draft.days = [
+        {
+          id: crypto.randomUUID(),
+          name: 'Push',
+          notes: 'Heavy week',
+          exercises: [BENCH, PULL_UP].map((e) => ({ id: crypto.randomUUID(), ...e })),
+        },
+        { id: crypto.randomUUID(), name: 'Rest', exercises: [] },
+        {
+          id: crypto.randomUUID(),
+          name: 'Legs',
+          exercises: [{ id: crypto.randomUUID(), exerciseRef: ref('face-pull') }],
+        },
+      ]
+      const id = await programs.saveTree(draft)
+      const router = renderEditor(`/programs/${id}`)
+      await screen.findByRole('tablist')
+      return { id, router }
+    }
+
+    const tabNames = () => screen.getAllByRole('tab').map((tab) => tab.textContent)
+
+    it('adds a copy with the same notes, exercises and targets as the last day and opens it', async () => {
+      const user = userEvent.setup()
+      await openSaved()
+      await user.click(screen.getByRole('button', { name: 'Duplicate' }))
+
+      expect(tabNames()).toEqual(['Push', 'Rest', 'Legs', 'Push copy'])
+      expect(screen.getByRole('tab', { name: 'Push copy' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByLabelText('Day notes')).toHaveValue('Heavy week')
+      const copy = useProgramDraftStore.getState().draft!.days[3]
+      expect(copy).toEqual({
+        id: expect.any(String),
+        name: 'Push copy',
+        notes: 'Heavy week',
+        exercises: [
+          { id: expect.any(String), ...BENCH },
+          { id: expect.any(String), ...PULL_UP },
+        ],
+      })
+    })
+
+    it('copies a rest day as a rest day in a new program', async () => {
+      const user = userEvent.setup()
+      renderEditor('/programs/new')
+      await screen.findByLabelText('Program name')
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+      await user.click(screen.getByRole('button', { name: 'Duplicate' }))
+
+      expect(tabNames()).toEqual(['Day 1', 'Day 1 copy'])
+      expect(screen.getByRole('tab', { name: 'Day 1 copy' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByText('Rest day')).toBeInTheDocument()
+    })
+
+    it('a saved copy has its own ids, and editing it leaves the original day as it was', async () => {
+      const user = userEvent.setup()
+      const { id, router } = await openSaved()
+      const original = (await programs.loadTree(id))!.days[0]
+      await user.click(screen.getByRole('button', { name: 'Duplicate' }))
+      expect(tabNames()).toContain('Push copy')
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(router.state.location.pathname).toBe('/workout'))
+
+      const saved = (await programs.loadTree(id))!.days
+      expect(saved).toHaveLength(4)
+      expect(saved[0]).toEqual(original)
+      expect(saved[3].exercises).toHaveLength(2)
+      const ids = saved.flatMap(({ day, exercises }) => [day.id, ...exercises.map((e) => e.id)])
+      expect(new Set(ids).size).toBe(ids.length)
+
+      cleanup()
+      const reopened = renderEditor(`/programs/${id}`)
+      await user.click(await screen.findByRole('tab', { name: 'Push copy' }))
+      await user.type(screen.getByLabelText('Day notes'), ', then deload')
+      await user.click(screen.getByRole('button', { name: 'Remove Pull-Up' }))
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(reopened.state.location.pathname).toBe('/workout'))
+
+      const edited = (await programs.loadTree(id))!.days
+      expect(edited[3].day.notes).toBe('Heavy week, then deload')
+      expect(edited[3].exercises.map((e) => e.exerciseRef)).toEqual([BENCH.exerciseRef])
+      expect(edited[0]).toEqual(original)
+    })
+
+    it('leaving without saving keeps the stored program as it was', async () => {
+      const user = userEvent.setup()
+      const { id, router } = await openSaved()
+      const stored = await programs.loadTree(id)
+      await user.click(screen.getByRole('button', { name: 'Duplicate' }))
+      expect(tabNames()).toContain('Push copy')
+
+      await user.click(screen.getByRole('button', { name: 'Back' }))
+      await user.click(await screen.findByRole('button', { name: 'Discard' }))
+      await waitFor(() => expect(router.state.location.pathname).toBe('/workout'))
+      expect(await programs.loadTree(id)).toEqual(stored)
+    })
   })
 })

@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { BodyweightSheet } from '@/components/body/BodyweightSheet'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { SoonRow } from '@/components/SoonRow'
-import { MenuLinkRow } from '@/components/MenuLinkRow'
+import { MenuButtonRow, MenuLinkRow } from '@/components/MenuLinkRow'
 import { programs } from '@/db/repos'
+import { bodyweightPath } from '@/lib/paths'
 import { nextWorkoutDay, programTreeToDraft } from '@/programs/model'
 import { useInProgressWorkout } from '@/stores/useInProgressWorkout'
 
@@ -10,10 +13,10 @@ import { useInProgressWorkout } from '@/stores/useInProgressWorkout'
  * The FAB's quick-action launcher (`.gsd/user-flows.md` §1). Wraps the existing
  * bottom-sheet primitive - no new dependency, no second sheet pattern.
  *
- * "Start new program" is live since LG-020, "Start next workout" since LG-022
- * and "Create exercise" since LG-007; the other two stay disabled until their
- * destinations exist. The rows ship in final approved order now so a later story enables its own row
- * in a one-line diff and never re-sorts the menu.
+ * "Start new program" is live since LG-020, "Start next workout" since LG-022,
+ * "Create exercise" since LG-007 and "Log bodyweight" since LG-083; "Progress
+ * photo" stays disabled until its destination exists. The rows ship in final
+ * approved order, so a later story never re-sorts the menu.
  */
 const QUICK_ACTIONS = [
   'Start next workout',
@@ -57,10 +60,24 @@ export function QuickActionSheet({
   const { workout } = useInProgressWorkout()
   const startNextTarget = useStartNextTarget(open)
   const close = () => onOpenChange(false)
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
 
-  return (
+  // The log sheet opens once the menu has closed, so focus returns to the + button in the end.
+  // Not mounted before the first tap: it needs the settings.
+  const logRequested = useRef(false)
+  const [log, setLog] = useState({ key: 0, open: false })
+
+  const menu = (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent aria-describedby={undefined}>
+      <SheetContent
+        aria-describedby={undefined}
+        onCloseAutoFocus={() => {
+          if (!logRequested.current) return
+          logRequested.current = false
+          setLog(({ key }) => ({ key: key + 1, open: true }))
+        }}
+      >
         <SheetHeader>
           <SheetTitle>Quick actions</SheetTitle>
         </SheetHeader>
@@ -77,6 +94,14 @@ export function QuickActionSheet({
                 <MenuLinkRow to="/programs/new" label={label} onClick={close} />
               ) : label === 'Create exercise' ? (
                 <MenuLinkRow to="/exercises/new" label={label} onClick={close} />
+              ) : label === 'Log bodyweight' ? (
+                <MenuButtonRow
+                  label={label}
+                  onClick={() => {
+                    logRequested.current = true
+                    close()
+                  }}
+                />
               ) : (
                 <SoonRow label={label} />
               )}
@@ -85,5 +110,21 @@ export function QuickActionSheet({
         </ul>
       </SheetContent>
     </Sheet>
+  )
+
+  return (
+    <>
+      {menu}
+      {log.key > 0 ? (
+        <BodyweightSheet
+          key={log.key}
+          open={log.open}
+          onOpenChange={(opening) => setLog((prev) => ({ ...prev, open: opening }))}
+          onSaved={(savedAt) =>
+            navigate(bodyweightPath, { state: { savedAt }, replace: pathname === bodyweightPath })
+          }
+        />
+      ) : null}
+    </>
   )
 }

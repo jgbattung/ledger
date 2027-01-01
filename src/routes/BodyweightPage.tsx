@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, Plus } from 'lucide-react'
 import { entryDate, entryTime, RANGES, withinDays, type Range } from '@/body/bodyweight'
 import { useBodyweight } from '@/body/useBodyweight'
@@ -52,8 +53,27 @@ export function BodyweightPage() {
       return withinDays([{ measuredAt }], days, now()).length ? current : 'all'
     })
 
+  // The main element scrolls for every tabbed route and keeps its offset, so start at the top.
+  const page = useRef<HTMLDivElement>(null)
+  const toTop = () => page.current?.scrollIntoView?.()
+  useLayoutEffect(toTop, [])
+
+  // An entry saved from the + button arrives in the navigation state. It is cleared at
+  // once, so a reload or Back starts at 3 months again.
+  const location = useLocation()
+  const navigate = useNavigate()
+  const savedAt = (location.state as { savedAt?: number } | null)?.savedAt
+  useEffect(() => {
+    if (savedAt === undefined) return
+    showSaved(savedAt)
+    toTop()
+    navigate(location.pathname, { replace: true, state: null })
+    // Only a new saved time counts; the functions are new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedAt])
+
   return (
-    <div>
+    <div ref={page}>
       <header className="sticky top-0 z-10 -mx-4 flex h-[52px] items-center bg-background px-4">
         <BackLink to="/more" label="Back to More" />
       </header>

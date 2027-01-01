@@ -153,6 +153,19 @@ describe('dataTransfer.restoreSnapshot', () => {
           rowOf(file, 'workoutExercises', 'e0').workoutId = ''
         }),
     },
+    {
+      file: 'a program with every day already done',
+      tables: () => incoming((file) => (rowOf(file, 'programs', 'block').completedDayIds = ['a', 'b'])),
+    },
+    {
+      file: 'a workout on a day of another program',
+      tables: () =>
+        incoming((file) => {
+          rowOf(file, 'programs', 'winter').deletedAt = null
+          rowOf(file, 'programDays', 'winter-day').deletedAt = null
+          rowOf(file, 'workouts', 'w3').programId = 'winter'
+        }),
+    },
   ])('writes nothing when the rows hold $file', async ({ tables }) => {
     await storeRows(finished())
     const expected = await currentState()

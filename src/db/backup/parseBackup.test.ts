@@ -193,6 +193,18 @@ describe('parseBackup', () => {
       finished,
       (file) => (rowOf(file, 'settings', 'settings').backup = rowOf(file, 'photos', 'front').blob),
     ],
+    // Program progress that the app never stores and could not recover from.
+    ['a program with every day already done', finished, (file) => (rowOf(file, 'programs', 'block').completedDayIds = ['a', 'b'])],
+    ['a workout on a day of another, deleted program', paused, (file) => (rowOf(file, 'workouts', 'w3').programId = 'winter')],
+    [
+      'a workout on a day of another program',
+      paused,
+      (file) => {
+        rowOf(file, 'programs', 'winter').deletedAt = null
+        rowOf(file, 'programDays', 'winter-day').deletedAt = null
+        rowOf(file, 'workouts', 'w3').programId = 'winter'
+      },
+    ],
     // Ids that the app cannot put in a link.
     ['a workout with an empty id', finished, (file) => renameWorkout(file, '')],
     ['a workout with a slash in its id', finished, (file) => renameWorkout(file, 'a/b')],
@@ -214,6 +226,19 @@ describe('parseBackup', () => {
     ['no active program', finished, (file) => (rowOf(file, 'programs', 'block').isActive = false)],
     ['a deleted program still marked active', finished, (file) => (rowOf(file, 'programs', 'winter').isActive = true)],
     ['a deleted program with no day', finished, (file) => removeRows(file, 'programDays', 'winter-day')],
+    [
+      'a program with one day done and a done day that is gone',
+      finished,
+      (file) => (rowOf(file, 'programs', 'block').completedDayIds = ['a', 'gone']),
+    ],
+    [
+      'a deleted program with every day done',
+      finished,
+      (file) => {
+        rowOf(file, 'programs', 'winter').completedDayIds = ['winter-day']
+        rowOf(file, 'programDays', 'winter-day').deletedAt = null
+      },
+    ],
     ['a program made only of rest days', finished, (file) => removeRows(file, 'programExercises', 'p0', 'p1')],
     ['a discarded workout with a finish time', finished, (file) => (rowOf(file, 'workouts', 'w0').status = 'discarded')],
     [

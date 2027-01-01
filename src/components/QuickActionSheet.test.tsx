@@ -60,13 +60,13 @@ describe('QuickActionSheet', () => {
       'href',
       '/exercises/new',
     )
-    for (const label of ['Log bodyweight', 'Progress photo']) {
-      expect(screen.getByRole('button', { name: new RegExp(label) })).toBeDisabled()
-    }
+    expect(screen.getByRole('button', { name: 'Log bodyweight' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Progress photo/ })).toBeDisabled()
     const rows = screen.getAllByRole('listitem').map((li) => li.textContent)
     expect(rows[0]).toMatch(/Start next workout/)
     expect(rows[1]).toMatch(/Start new program/)
     expect(rows[2]).toMatch(/Create exercise/)
+    expect(rows[3]).toMatch(/Log bodyweight/)
   })
 
   it('with no active program Start next workout goes to the Workout tab', () => {

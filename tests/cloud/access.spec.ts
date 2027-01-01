@@ -64,12 +64,22 @@ async function expectNoAccess(caller: SupabaseClient, folders: string[]) {
   expect(signed.data === null, 'no signed link is created').toBe(true);
   expect((await fetch(files.getPublicUrl(copy.path).data.publicUrl)).ok).toBe(false);
 
-  expect((await caller.from('backup_copies').insert(newEntry())).error?.code).toBe('42501');
-  for (const folder of folders) {
-    const upload = await files.upload(`${folder}/${randomUUID()}.json`, '{}', {
-      contentType: 'application/json',
-    });
-    expect(upload.error).toMatchObject({ statusCode: '403' });
+  // Kept, so that a write that is wrongly accepted is taken back.
+  const entry = newEntry();
+  const paths = folders.map((folder) => `${folder}/${entry.id}.json`);
+  try {
+    const insert = await caller.from('backup_copies').insert(entry);
+    expect(insert.error?.code, `entry ${entry.id} is refused`).toBe('42501');
+    for (const path of paths) {
+      const upload = await files.upload(path, '{}', { contentType: 'application/json' });
+      expect(upload.error?.statusCode, `file ${entry.id}.json is refused`).toBe('403');
+    }
+  } finally {
+    // Each can remove only what its own policies reach.
+    for (const account of [caller, owner]) {
+      await account.from('backup_copies').delete().eq('id', entry.id);
+      await account.storage.from('backups').remove(paths);
+    }
   }
 
   await caller.from('backup_copies').delete().eq('id', copy.id);

@@ -70,28 +70,38 @@ afterEach(() => {
 })
 
 describe('Data page backup card', () => {
-  it('goes from "Never" to "Today" on export and keeps the reminder snooze', async () => {
+  it('goes from "Never" to "Today" on export, keeping what another tab saved meanwhile', async () => {
     const exportedAt = new Date(2026, 11, 25, 9, 30)
     setClock(exportedAt)
-    const backup = { lastExportAt: undefined, reminderSnoozedUntil: 1_800_000_000_000 }
-    await settingsRepo.update({ backup })
     const user = userEvent.setup()
     renderDataPage()
 
     expect(await screen.findByText('Never')).toBeInTheDocument()
     expect(screen.getByText('No backup yet')).toBeInTheDocument()
 
+    // This tab still shows the older values.
+    await settingsRepo.update({ unit: 'lb' })
+    await db.settings.update('settings', { backup: { reminderSnoozedUntil: 1_800_000_000_000 } })
+    const before = await settingsRepo.get()
+    const outbox = await db.syncState.toArray()
+    vi.setSystemTime(exportedAt.getTime() + 1)
+
     await user.click(screen.getByRole('button', { name: 'Export backup' }))
 
     expect(await screen.findByText('Today')).toBeInTheDocument()
     expect(screen.getByText('Dec 25, 2026 · Full backup, can be restored')).toBeInTheDocument()
     expect(screen.queryByText('Never')).not.toBeInTheDocument()
+    // Bookkeeping only: the local revision, `updatedAt` and the outbox stay as they were.
     await waitFor(async () => {
-      expect((await settingsRepo.get())?.backup).toEqual({
-        lastExportAt: exportedAt.getTime(),
-        reminderSnoozedUntil: 1_800_000_000_000,
+      expect(await settingsRepo.get()).toEqual({
+        ...before,
+        backup: {
+          lastExportAt: exportedAt.getTime() + 1,
+          reminderSnoozedUntil: 1_800_000_000_000,
+        },
       })
     })
+    expect(await db.syncState.toArray()).toEqual(outbox)
   })
 
   it('shows an error and keeps the previous backup date when the export fails', async () => {

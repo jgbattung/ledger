@@ -161,7 +161,7 @@ export const workoutExercises = {
    * sets). The last remaining exercise cannot be removed.
    */
   async remove(id: string): Promise<void> {
-    await db.transaction('rw', db.workouts, db.workoutExercises, db.sets, db.syncState, async () => {
+    await db.transaction('rw', [db.workouts, db.workoutExercises, db.sets, db.settings, db.syncState], async () => {
       const row = await db.workoutExercises.get(id)
       if (!row || row.deletedAt != null) throw new Error('Exercise not found')
       await requireInProgress(row.workoutId)

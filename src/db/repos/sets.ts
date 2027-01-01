@@ -65,7 +65,7 @@ export const sets = {
   async add(workoutExerciseId: string): Promise<SetRecord> {
     return db.transaction(
       'rw',
-      [db.sets, db.workouts, db.workoutExercises, db.syncState],
+      [db.sets, db.workouts, db.workoutExercises, db.settings, db.syncState],
       async () => {
         const existing = await sets.listByWorkoutExercise(workoutExerciseId)
         const exercise = await db.workoutExercises.get(workoutExerciseId)
@@ -79,7 +79,7 @@ export const sets = {
 
   /** Appends one warm-up row at the next warm-up orderIndex (its own sequence). */
   async addWarmup(workoutExerciseId: string, fields: WarmupFields): Promise<SetRecord> {
-    return db.transaction('rw', [db.sets, db.syncState], async () => {
+    return db.transaction('rw', [db.sets, db.settings, db.syncState], async () => {
       const warmups = (await liveSets(workoutExerciseId)).filter((set) => set.type === 'warmup')
       const last = warmups[warmups.length - 1]
       return baseRepo.create({
@@ -107,7 +107,7 @@ export const sets = {
    */
   async patchMany(entries: ReadonlyArray<readonly [string, SetFields]>): Promise<void> {
     if (entries.length === 0) return
-    await db.transaction('rw', db.sets, db.syncState, async () => {
+    await db.transaction('rw', db.sets, db.settings, db.syncState, async () => {
       const timestamp = now()
       for (const [id, fields] of entries) {
         const patch: SetFields = {}
@@ -126,7 +126,7 @@ export const sets = {
 
   /** Stamps or clears `completedAt`. Completing needs at least one rep. */
   async setCompleted(id: string, completed: boolean): Promise<void> {
-    await db.transaction('rw', db.sets, db.syncState, async () => {
+    await db.transaction('rw', db.sets, db.settings, db.syncState, async () => {
       const set = await db.sets.get(id)
       if (!set || set.deletedAt != null) throw new Error('Set not found')
       if (completed && !canCheck(set)) throw new Error('A set needs at least 1 rep to be checked')

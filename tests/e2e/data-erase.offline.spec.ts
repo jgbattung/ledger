@@ -76,6 +76,7 @@ test('Erase all data restarts the app empty while offline, even during a workout
       dashboardWidgets: [],
       backup: {},
       sync: { autoSyncEnabled: false, lastPulledAt: {} },
+      device: { generation: expect.any(String), revision: 0 },
     },
   ]);
   expect(

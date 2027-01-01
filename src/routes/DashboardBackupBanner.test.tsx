@@ -69,7 +69,7 @@ describe('Stale-backup banner', () => {
     expect(screen.queryByText(/No backup in/)).not.toBeInTheDocument()
   })
 
-  it('"Later" hides it, snoozes it for 7 days and keeps the last backup date', async () => {
+  it('"Later" hides it and snoozes it for 7 days, keeping what another tab saved meanwhile', async () => {
     await storeSettings({
       createdAt: new Date(2026, 10, 1).getTime(),
       backup: { lastExportAt: NINE_DAYS_AGO },
@@ -78,15 +78,27 @@ describe('Stale-backup banner', () => {
     render(<App />)
 
     const banner = await findBanner()
+    // This tab still shows the older values.
+    const exportedElsewhere = NOW.getTime() - 60_000
+    await settingsRepo.update({ unit: 'lb' })
+    await storeSettings({ backup: { lastExportAt: exportedElsewhere } })
+    const before = await settingsRepo.get()
+    const outbox = await db.syncState.toArray()
+    vi.setSystemTime(NOW.getTime() + 1)
     await user.click(within(banner).getByRole('button', { name: 'Later' }))
 
     await waitFor(() => expect(banner).not.toBeInTheDocument())
+    // Bookkeeping only: the local revision, `updatedAt` and the outbox stay as they were.
     await waitFor(async () => {
-      expect((await settingsRepo.get())?.backup).toEqual({
-        lastExportAt: NINE_DAYS_AGO,
-        reminderSnoozedUntil: NOW.getTime() + SEVEN_DAYS_MS,
+      expect(await settingsRepo.get()).toEqual({
+        ...before,
+        backup: {
+          lastExportAt: exportedElsewhere,
+          reminderSnoozedUntil: NOW.getTime() + 1 + SEVEN_DAYS_MS,
+        },
       })
     })
+    expect(await db.syncState.toArray()).toEqual(outbox)
   })
 
   it('stays with an error and keeps the last backup date when "Export now" fails', async () => {

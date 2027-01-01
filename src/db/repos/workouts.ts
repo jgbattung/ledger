@@ -386,7 +386,15 @@ export const workouts = {
   async finish(id: string): Promise<{ targetReached: boolean }> {
     return db.transaction(
       'rw',
-      [db.workouts, db.workoutExercises, db.sets, db.programs, db.programDays, db.syncState],
+      [
+        db.workouts,
+        db.workoutExercises,
+        db.sets,
+        db.programs,
+        db.programDays,
+        db.settings,
+        db.syncState,
+      ],
       async () => {
         const row = await db.workouts.get(id)
         if (!row || row.deletedAt != null) throw new Error('Workout not found')
@@ -442,7 +450,7 @@ export const workouts = {
   async saveEdit(workoutId: string, draft: WorkoutEditDraft): Promise<void> {
     await db.transaction(
       'rw',
-      [db.workouts, db.workoutExercises, db.sets, db.syncState],
+      [db.workouts, db.workoutExercises, db.sets, db.settings, db.syncState],
       async () => {
         const workout = await db.workouts.get(workoutId)
         if (!workout || workout.deletedAt != null) throw new Error('Workout not found')
@@ -482,7 +490,7 @@ export const workouts = {
 
   /** Freezes the workout clock at `at`. No write unless in progress and running. */
   async pause(id: string, at: number): Promise<void> {
-    await db.transaction('rw', db.workouts, db.syncState, async () => {
+    await db.transaction('rw', db.workouts, db.settings, db.syncState, async () => {
       const row = await db.workouts.get(id)
       if (!row || row.deletedAt != null || row.status !== 'in_progress' || row.pausedAt != null) {
         return
@@ -494,7 +502,7 @@ export const workouts = {
 
   /** Unfreezes the clock at `at`, banking the closed pause. No write unless paused. */
   async resume(id: string, at: number): Promise<void> {
-    await db.transaction('rw', db.workouts, db.syncState, async () => {
+    await db.transaction('rw', db.workouts, db.settings, db.syncState, async () => {
       const row = await db.workouts.get(id)
       if (!row || row.deletedAt != null || row.status !== 'in_progress' || row.pausedAt == null) {
         return
@@ -510,7 +518,7 @@ export const workouts = {
 
   /** Abandons an in-progress workout. No write otherwise. Never ticks the program day. */
   async discard(id: string): Promise<void> {
-    await db.transaction('rw', db.workouts, db.syncState, async () => {
+    await db.transaction('rw', db.workouts, db.settings, db.syncState, async () => {
       const row = await db.workouts.get(id)
       if (!row || row.deletedAt != null || row.status !== 'in_progress') return
       await db.workouts.update(id, { status: 'discarded', updatedAt: now() })

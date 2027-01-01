@@ -160,6 +160,10 @@ test('log a set with the number pad, including partials and RIR, and it survives
     'aria-checked',
     'true',
   );
+  // The screen shows the check before it is saved.
+  await expect
+    .poll(async () => (await readStore<Row>(page, 'sets')).filter((set) => set.completedAt).length)
+    .toBe(1);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Set 1 weight in kilograms' })).toHaveText('62.5');
   await expect(page.getByRole('button', { name: 'Set 1 reps, RIR 1' })).toHaveText(/8\s*\|\s*2/);

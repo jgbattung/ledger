@@ -23,7 +23,7 @@ export function createRepo<T extends BaseRecord>(table: Table<T, string>, tableN
         deletedAt: null,
       } as unknown as T
 
-      await db.transaction('rw', table, db.syncState, async () => {
+      await db.transaction('rw', table, db.settings, db.syncState, async () => {
         await table.put(record)
         await markDirty(tableName, record.id)
       })
@@ -34,14 +34,14 @@ export function createRepo<T extends BaseRecord>(table: Table<T, string>, tableN
     async update(id: string, patch: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<void> {
       const { id: _id, createdAt: _createdAt, ...safePatch } = patch as Partial<T>
 
-      await db.transaction('rw', table, db.syncState, async () => {
+      await db.transaction('rw', table, db.settings, db.syncState, async () => {
         await table.update(id, { ...safePatch, updatedAt: now() } as UpdateSpec<T>)
         await markDirty(tableName, id)
       })
     },
 
     async softDelete(id: string): Promise<void> {
-      await db.transaction('rw', table, db.syncState, async () => {
+      await db.transaction('rw', table, db.settings, db.syncState, async () => {
         await table.update(id, { deletedAt: now(), updatedAt: now() } as unknown as UpdateSpec<T>)
         await markDirty(tableName, id)
       })

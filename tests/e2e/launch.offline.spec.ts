@@ -67,7 +67,10 @@ for (const version of readdirSync(root).filter(name => /^v\d+$/.test(name))) {
           const { stores, version: physical } = await snapshot(target);
           expect(physical).toBe(launch.nativeVersion);
           const { syncState, ...rows } = stores;
-          expect(rows).toEqual(tables);
+          // Only a restore starts a local revision. Opening and exporting add none.
+          const { device, ...stored } = rows.settings[0];
+          expect(device).toEqual(native ? undefined : { generation: expect.any(String), revision: 0 });
+          expect({ ...rows, settings: [stored] }).toEqual(tables);
           expect(syncState).toEqual(native
             ? [{ table: 'sets', recordId: 's2', dirtyAt: 1790200000000 }]
             : expect.arrayContaining(outbox));
@@ -82,6 +85,8 @@ for (const version of readdirSync(root).filter(name => /^v\d+$/.test(name))) {
           settings.backup = { lastExportAt: launchTime };
           expect(JSON.parse(original)).toEqual(envelope(launchTime));
           await recover(page, original);
+          // The backup dates belong to the phone, and this one made no backup yet.
+          settings.backup = {};
           settings.sync.lastPulledAt = {};
         }
         await page.goto('/');
@@ -97,6 +102,7 @@ for (const version of readdirSync(root).filter(name => /^v\d+$/.test(name))) {
           const destination = await clean.newPage();
           await destination.clock.setFixedTime(clock);
           await recover(destination, download);
+          settings.backup = {};
           settings.sync.lastPulledAt = {};
           await destination.goto('/');
           await check(destination, false);

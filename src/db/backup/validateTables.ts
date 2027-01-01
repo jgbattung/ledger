@@ -334,13 +334,14 @@ function rowsAgree(rows: Partial<Rows>): boolean {
     if (!live(workouts).every((workout) => withExercises.has(workout.id))) return false
   }
 
-  // A day never changes program: a mismatch would finish without crediting the day.
+  // A start writes both ids, and a day never changes program: anything else would
+  // finish without crediting the day.
   if (programs && programDays && workouts) {
-    const programIds = new Set(programs.map((program) => program.id))
     const ownerOfDay = new Map(programDays.map((day) => [day.id, day.programId]))
-    const owned = workouts.every(({ programId = '', programDayId = '' }) => {
+    const owned = workouts.every(({ programId, programDayId }) => {
+      if (programId === undefined || programDayId === undefined) return programId === programDayId
       const owner = ownerOfDay.get(programDayId)
-      return owner === undefined || !programIds.has(programId) || owner === programId
+      return owner === undefined || owner === programId
     })
     if (!owned) return false
   }

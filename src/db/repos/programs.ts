@@ -1,9 +1,10 @@
 import { db } from '@/db/ledger'
-import { now } from '@/db/ids'
+import { newId, now } from '@/db/ids'
 import { createRepo } from '@/db/repos/base'
 import { programDays } from '@/db/repos/programDays'
 import { programExercises } from '@/db/repos/programExercises'
 import { markDirty } from '@/db/repos/syncState'
+import { applyDayChanges, type DayChange } from '@/programs/dayChanges'
 import { firstIncompleteExercise, hasRequiredTargets, normalizePass } from '@/programs/model'
 import type { ProgramDraft } from '@/programs/model'
 import type { BaseRecord, ExerciseRef, Program, ProgramDay, ProgramExercise } from '@/db/types'
@@ -379,6 +380,57 @@ export const programs = {
       },
     )
     return draft.id
+  },
+
+  /**
+   * Writes the picked changes of a finished workout to one program day, in one
+   * transaction (LG-085). Rejects, writing nothing, when the day is gone or the
+   * picks no longer apply to it. Only changed rows are written; the program and
+   * day rows never are.
+   */
+  async updateDay(dayId: string, changes: DayChange[]): Promise<void> {
+    await db.transaction(
+      'rw',
+      [db.programDays, db.programExercises, db.settings, db.syncState],
+      async () => {
+        const day = await db.programDays.get(dayId)
+        if (!day || day.deletedAt != null) throw new Error('Day not found')
+        const existing = (await db.programExercises.where('programDayId').equals(dayId).toArray())
+          .filter((row) => row.deletedAt == null)
+          .sort((a, b) => a.orderIndex - b.orderIndex)
+        const result = applyDayChanges(existing, changes)
+        if (result.problem) throw new Error(`The day cannot be updated: ${result.problem.kind}`)
+
+        const timestamp = now()
+        const existingById = new Map(existing.map((row) => [row.id, row]))
+        for (const [orderIndex, row] of result.rows.entries()) {
+          if (row.id == null) {
+            const id = newId()
+            await db.programExercises.put({
+              ...row,
+              id,
+              programDayId: dayId,
+              orderIndex,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+              deletedAt: null,
+            })
+            await markDirty('programExercises', id)
+            continue
+          }
+          const before = existingById.get(row.id)!
+          existingById.delete(row.id)
+          if (!hasChanged(before, { ...row, orderIndex })) continue
+          await db.programExercises.put({ ...row, orderIndex, updatedAt: timestamp })
+          await markDirty('programExercises', row.id)
+        }
+        // What is left is not in the updated day.
+        for (const id of existingById.keys()) {
+          await db.programExercises.update(id, { deletedAt: timestamp, updatedAt: timestamp })
+          await markDirty('programExercises', id)
+        }
+      },
+    )
   },
 
   /** Soft-deletes the program, its days and exercises. Never touches workout history. */

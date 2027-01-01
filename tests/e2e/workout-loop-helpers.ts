@@ -72,6 +72,24 @@ export async function doneFromSummary(page: Page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
+/**
+ * After a Finish whose one change was to the program day: declines the offer to
+ * update it (LG-085).
+ */
+export async function declineProgramUpdate(
+  page: Page,
+  day: string,
+  row: { exercise: string; detail: string },
+) {
+  const sheet = page.getByRole('dialog', { name: `Update ${day} with this change?` });
+  await expect(sheet.getByRole('checkbox')).toHaveCount(1);
+  const change = sheet.getByRole('checkbox', { name: row.exercise, exact: true });
+  await expect(change).toBeChecked();
+  await expect(change).toHaveAccessibleDescription(row.detail);
+  await sheet.getByRole('button', { name: 'Not now' }).click();
+  await expect(sheet).toBeHidden();
+}
+
 export async function logFirstSet(page: Page) {
   // Log set 1 with the pad and check it.
   const pad = page.getByRole('group', { name: 'Number pad' });

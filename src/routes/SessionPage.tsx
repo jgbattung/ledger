@@ -121,13 +121,18 @@ export function SessionPage() {
       // Finish lands on the workout's summary; replace keeps Back from returning to /session.
       // Crossing the target opens the completion page; its Close lands on that summary.
       if (result) {
+        // The summary offers the program changes; without any, it opens as before.
+        const summaryState = {
+          fromFinish: true,
+          ...(result.programChanges.length > 0 && { programChanges: result.programChanges }),
+        }
         leaveTo.current =
           result.targetReached && programId
             ? {
                 to: programCompletePath(programId),
-                state: { returnTo: workoutPath(workout.id), returnState: { fromFinish: true } },
+                state: { returnTo: workoutPath(workout.id), returnState: summaryState },
               }
-            : { to: workoutPath(workout.id), state: { fromFinish: true } }
+            : { to: workoutPath(workout.id), state: summaryState }
       }
     } catch {
       // The workout stays open: the card for the failed save or finish says why.

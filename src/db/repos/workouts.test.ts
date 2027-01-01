@@ -495,7 +495,7 @@ describe('finishing and advancing the program together (LG-075)', () => {
     vi.setSystemTime(1_000_000)
     const { id, programId } = await startPull('push and rest')
     vi.setSystemTime(2_000_000)
-    expect(await workouts.finish(id)).toEqual({ targetReached: true })
+    expect(await workouts.finish(id)).toEqual({ targetReached: true, programChanges: [] })
     expect(await programs.get(programId)).toMatchObject({
       completedDayIds: [],
       currentDayIndex: 0,
@@ -509,7 +509,7 @@ describe('finishing and advancing the program together (LG-075)', () => {
     const { db: reopened } = await import('@/db/ledger')
     try {
       vi.setSystemTime(3_000_000)
-      expect(await restarted.workouts.finish(id)).toEqual({ targetReached: false })
+      expect(await restarted.workouts.finish(id)).toEqual({ targetReached: false, programChanges: [] })
       expect(await everything(reopened)).toEqual(before)
     } finally {
       reopened.close()

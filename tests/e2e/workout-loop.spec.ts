@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { fillAllSets, readStore, seedActiveProgram, doneFromSummary } from './workout-loop-helpers';
+import {
+  fillAllSets,
+  readStore,
+  seedActiveProgram,
+  doneFromSummary,
+  declineProgramUpdate,
+} from './workout-loop-helpers';
 
 type Row = Record<string, unknown>;
 
@@ -259,6 +265,10 @@ test('LOG-10: swap bench to DB press keeping targets, finish, and swappedFrom is
     }
   }
   await page.getByRole('button', { name: 'Finish workout' }).click();
+  await declineProgramUpdate(page, 'Push A', {
+    exercise: 'Dumbbell Bench Press',
+    detail: 'Replaces Barbell Bench Press, same 3 sets of 8-12',
+  });
   await doneFromSummary(page);
 
   const exercises = await readStore<{

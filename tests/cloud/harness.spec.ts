@@ -206,8 +206,11 @@ test.describe('access check through a recorder', () => {
   });
 
   // Renewed, not read: an access token outlives its session.
-  const expectPhoneStillSignedIn = async () =>
-    expect((await phone.auth.refreshSession()).error?.code).toBeUndefined();
+  const expectPhoneStillSignedIn = async () => {
+    const { data, error } = await phone.auth.refreshSession();
+    // Compared here, so that a failure prints no token.
+    expect(error === null && data.session !== null, 'the phone renews its session').toBe(true);
+  };
 
   test('on production passes without a signup attempt and leaves the phone signed in', async () => {
     const { exitCode } = await cloudCheck({ ...stackVariables(), CLOUD_TARGET: 'production' });

@@ -1,6 +1,6 @@
 import { format } from 'date-fns'
 import { APP_NAME } from '@/config/app'
-import { tablesAreValid } from '@/db/backup/validateTables'
+import { tablesAreValid, time } from '@/db/backup/validateTables'
 import type { BackupSchema, BackupSnapshot } from '@/db/repos'
 import type { BaseRecord, Photo, Workout } from '@/db/types'
 
@@ -122,9 +122,7 @@ export function parseBackup(text: string, schema: BackupSchema): BackupSnapshot 
     const newer = typeof schemaVersion === 'number' && schemaVersion > schema.schemaVersion
     throw new BackupFileError(newer ? 'newer' : 'damaged')
   }
-  if (typeof exportedAt !== 'number' || Number.isNaN(new Date(exportedAt).getTime())) {
-    throw new BackupFileError('damaged')
-  }
+  if (!time(exportedAt)) throw new BackupFileError('damaged')
   if (!isObject(tables) || !Object.keys(tables).every((name) => schema.tableNames.includes(name))) {
     throw new BackupFileError('damaged')
   }

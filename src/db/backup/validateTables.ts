@@ -84,7 +84,7 @@ const id: Check = (value) => typeof value === 'string' && /^[\w-]+$/.test(value)
 const measure: Check = (value) => Number.isFinite(value) && (value as number) >= 0
 
 /** Up to the last valid `Date`. */
-const time = int(0, 8.64e15)
+export const time = int(0, 8.64e15) as (value: unknown) => value is number
 const index = int(0, Number.MAX_SAFE_INTEGER)
 /** As many digits as the set pad takes. */
 const loggedReps = int(0, 10 ** REPS_MAX_LENGTH - 1)

@@ -284,7 +284,8 @@ describe('Levels', () => {
     const openChest = async (average: number) => {
       await user.click(await screen.findByRole('link', { name: `Chest, ${average} sets a week` }))
       expect(await screen.findByRole('heading', { level: 1, name: 'Chest' })).toBeInTheDocument()
-      expect(document.body).toHaveTextContent(`${average} sets a week on average`)
+      // The title shows before the sessions are read.
+      expect(await screen.findByText(new RegExp(`^${average} sets a week on average`))).toBeInTheDocument()
     }
     // Nine days ago: outside the last 7 days, inside the last 10.
     const expectRolling = async (total: number) => {

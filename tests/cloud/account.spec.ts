@@ -436,6 +436,75 @@ test.describe('closing the sign-in sheet', () => {
   }
 });
 
+test.describe('signing in while the browser storage is full', () => {
+  const FILLER = 'made-up-filler';
+
+  /** Leaves room for exactly this many more characters. */
+  const fillStorage = (page: Page, free: number) =>
+    page.evaluate(
+      ([key, free]) => {
+        let value = '';
+        for (let size = 2 ** 23; size >= 1; size /= 2) {
+          try {
+            localStorage.setItem(key, value + 'x'.repeat(size));
+            value += 'x'.repeat(size);
+          } catch {
+            // Too much: try half.
+          }
+        }
+        localStorage.setItem(key, value.slice(free));
+      },
+      [FILLER, free] as const,
+    );
+  const freeStorage = (page: Page) =>
+    page.evaluate((key) => localStorage.removeItem(key), FILLER);
+
+  async function expectNotSaved(page: Page, keys: string[]) {
+    await expect(sheet(page).getByRole('alert')).toHaveText(
+      "Couldn't save your sign-in on this phone. Try again.",
+    );
+    await expect(sheet(page).getByLabel('Password')).toHaveValue('');
+    await expect(sheet(page).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(await storedKeys(page)).toEqual(keys);
+  }
+
+  for (const { fits, free } of [
+    { fits: 'nothing fits', free: 0 },
+    // Enough for the sign-in ID and the marker.
+    { fits: 'only the session does not fit', free: 200 },
+  ]) {
+    test(`says so when ${fits}, changes nothing and connects once there is space`, async ({ page }) => {
+      await page.goto('/more/data');
+      await expect(off(page)).toBeVisible();
+      await mark(page);
+      await fillStorage(page, free);
+      await submitSignIn(page);
+      await expectNotSaved(page, []);
+      await page.keyboard.press('Escape');
+      await expect(sheet(page)).toHaveCount(0);
+      await expect(off(page)).toBeVisible();
+      await freeStorage(page);
+      await signIn(page);
+      await expectNotReloaded(page);
+
+      await ageSession(page, { refreshToken: 'made-up-token' });
+      await page.reload();
+      await expect(expired(page)).toBeVisible();
+      await mark(page);
+      await fillStorage(page, free);
+      await submitSignIn(page);
+      await expectNotSaved(page, [cloudConnected]);
+      await expect(expired(page)).toBeVisible();
+      await freeStorage(page);
+      // Again in the same sheet.
+      await sheet(page).getByLabel('Password').fill(target.owner.password);
+      await sheet(page).getByRole('button', { name: 'Sign in' }).click();
+      await expect(connected(page)).toBeVisible();
+      await expectNotReloaded(page);
+    });
+  }
+});
+
 test('a backup made while signed in holds no account, and restoring it signs nobody in', async ({
   page,
   browser,

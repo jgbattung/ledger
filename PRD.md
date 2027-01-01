@@ -229,7 +229,7 @@ Global rule — **ANA-0 (amended — scoped E1RM exception)**: **E1RM (estimated
 
 ### 5.8 Body Metrics & Progress Photos (BODY)
 
-- **BODY-1** — Log bodyweight entries (value + datetime, editable/deletable); line chart over time with range selector. *Accept: entries chart correctly; edits reflect.*
+- **BODY-1** — Log bodyweight entries (value + datetime, editable/deletable); line chart over time with range selector. Logged from the + button or More > Bodyweight. Ranges: 1 month, 3 months, 1 year and All. Accepted weights: 20 to 300 kg, or 45 to 660 lb. A time in the future is refused. *Accept: entries chart correctly; edits reflect.*
 - **BODY-2** — Custom measurements: user-defined names (waist, arms, chest, …); log values over time; per-measurement trend chart. *Accept: create "waist", log 3 entries, view its chart.*
 - **BODY-3** — Progress photos: capture/upload, tagged front/side/back, date-stamped, stored as Blobs in IndexedDB, browsable in a date-sorted gallery, deletable. *Accept: photos persist offline across reloads.*
 - **BODY-4** — Photo comparison view: pick any two photos (any poses/dates) side-by-side with dates shown. *Accept: compare Jan-front vs Jun-front.*

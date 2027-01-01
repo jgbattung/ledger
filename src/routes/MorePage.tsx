@@ -13,7 +13,7 @@ import { bodyweightPath } from '@/lib/paths'
  */
 export function MorePage() {
   return (
-    <div className="pt-6">
+    <div className="mx-auto max-w-2xl pt-6">
       <h1 className="text-2xl font-semibold">More</h1>
 
       <ul className="mt-6 divide-y divide-border border-y border-border">

@@ -72,6 +72,7 @@ export function QuickActionSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         aria-describedby={undefined}
+        className="mx-auto max-w-[560px]"
         onCloseAutoFocus={() => {
           if (!logRequested.current) return
           logRequested.current = false
@@ -81,7 +82,7 @@ export function QuickActionSheet({
         <SheetHeader>
           <SheetTitle>Quick actions</SheetTitle>
         </SheetHeader>
-        <ul className="divide-y divide-border overflow-y-auto border-t border-border px-4 pb-2">
+        <ul className="mx-4 mb-3 divide-y divide-border overflow-y-auto border-y border-border">
           {QUICK_ACTIONS.map((label) => (
             <li key={label}>
               {label === 'Start next workout' ? (

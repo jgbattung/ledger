@@ -1,5 +1,6 @@
 import { MenuLinkRow } from '@/components/MenuLinkRow'
 import { SoonRow } from '@/components/SoonRow'
+import { bodyweightPath } from '@/lib/paths'
 
 /**
  * The menu surface to everything not on a primary tab (`.gsd/user-flows.md`
@@ -7,7 +8,7 @@ import { SoonRow } from '@/components/SoonRow'
  *
  * Rows ship in final approved order with the unbuilt ones disabled, so a later
  * story enables its own row in a one-line diff and never re-sorts the menu.
- * `/more/settings`, `/more/library` and `/more/data` are nested paths but NOT
+ * `/more/settings`, `/more/library`, `/more/bodyweight` and `/more/data` are nested paths but NOT
  * nested UI - there is deliberately no `<Outlet />` on this screen.
  */
 export function MorePage() {
@@ -21,6 +22,9 @@ export function MorePage() {
         </li>
         <li>
           <MenuLinkRow to="/more/library" label="Exercise Library" />
+        </li>
+        <li>
+          <MenuLinkRow to={bodyweightPath} label="Bodyweight" />
         </li>
         <li>
           <SoonRow label="Progress photos" />

@@ -22,6 +22,7 @@ import { ProgramEditorPage } from '@/routes/ProgramEditorPage'
 import { ExercisePickerPage } from '@/routes/ExercisePickerPage'
 import { DayPage } from '@/routes/DayPage'
 import { DataPage } from '@/routes/DataPage'
+import { BodyweightPage } from '@/routes/BodyweightPage'
 import { ProgramCompletePage } from '@/routes/ProgramCompletePage'
 import { SessionPage } from '@/routes/SessionPage'
 import { SessionAddPickerPage } from '@/routes/SessionAddPickerPage'
@@ -42,13 +43,14 @@ function createAppRouter() {
           <Route path="workout" element={<WorkoutPage />} />
           <Route path="levels" element={<LevelsPage />} />
           {/*
-            `more/settings`, `more/library` and `more/data` are nested paths but
-            NOT nested UI - they are siblings of the menu, so they must never
+            `more/settings`, `more/library`, `more/bodyweight` and `more/data`
+            are nested paths but NOT nested UI - they are siblings of the menu, so they must never
             render inside MorePage's row list.
           */}
           <Route path="more" element={<MorePage />} />
           <Route path="more/settings" element={<SettingsPage />} />
           <Route path="more/library" element={<LibraryPage />} />
+          <Route path="more/bodyweight" element={<BodyweightPage />} />
           <Route path="more/data" element={<DataPage />} />
         </Route>
         {/* Full-screen takeovers (LG-020 editor, LG-022 Day page, LG-010 Ongoing Workout) mount here. */}

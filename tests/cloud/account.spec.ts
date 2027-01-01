@@ -384,6 +384,58 @@ test('another account is refused and never stored or shown as connected in any t
   expect(watched.of('connected')).toEqual([]);
 });
 
+test.describe('closing the sign-in sheet', () => {
+  const opener = (page: Page) =>
+    page.getByRole('button', { name: /^(Set up cloud backup|Sign in)$/ });
+  const signOutButton = (page: Page) => page.getByRole('button', { name: 'Sign out' });
+
+  async function expectEmptyFields(page: Page) {
+    await opener(page).click();
+    await expect(sheet(page).getByLabel('Email')).toHaveValue('');
+    await expect(sheet(page).getByLabel('Password')).toHaveValue('');
+  }
+
+  test('after a sign-in moves focus to Sign out and keeps nothing typed', async ({ page }) => {
+    await page.goto('/more/data');
+    await signIn(page);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(signOutButton(page)).toBeFocused();
+
+    // Sign out is already there when the session has expired.
+    await ageSession(page, { refreshToken: 'made-up-token' });
+    await page.reload();
+    await expect(expired(page)).toBeVisible();
+    await signIn(page);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(signOutButton(page)).toBeFocused();
+
+    await signOutButton(page).click();
+    await expect(off(page)).toBeVisible();
+    await expectEmptyFields(page);
+  });
+
+  for (const { way, close } of [
+    {
+      way: 'Cancel',
+      close: (page: Page) => sheet(page).getByRole('button', { name: 'Cancel' }).click(),
+    },
+    { way: 'Escape', close: (page: Page) => page.keyboard.press('Escape') },
+  ]) {
+    test(`with ${way} returns focus to its button and keeps nothing typed`, async ({ page }) => {
+      await page.goto('/more/data');
+      await opener(page).click();
+      await sheet(page).getByLabel('Email').fill('typed@example.test');
+      await sheet(page).getByLabel('Password').fill('made-up-typed-password');
+
+      await close(page);
+
+      await expect(sheet(page)).toHaveCount(0);
+      await expect(opener(page)).toBeFocused();
+      await expectEmptyFields(page);
+    });
+  }
+});
+
 test('a backup made while signed in holds no account, and restoring it signs nobody in', async ({
   page,
   browser,

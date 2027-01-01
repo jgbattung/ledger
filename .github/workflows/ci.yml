@@ -61,3 +61,9 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+      # After the report upload, so that no cloud output is ever uploaded. The
+      # stack makes its own keys, and cloud:start prints none of them.
+      - run: npm run cloud:start
+
+      - run: npm run test:cloud

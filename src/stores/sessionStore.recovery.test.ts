@@ -1201,7 +1201,7 @@ describe('sessionStore - failed writes (LG-074)', () => {
         await ticks()
         gate.pass()
 
-        expect(await Promise.all(taps)).toEqual(Array(3).fill({ targetReached: true }))
+        expect(await Promise.all(taps)).toEqual(Array(3).fill({ targetReached: true, programChanges: [] }))
         expect(gate.requested()).toBe(1)
         expect(await program(programId)).toMatchObject({ completedDayIds: [], currentCycleIndex: 1 })
       })
@@ -1215,7 +1215,7 @@ describe('sessionStore - failed writes (LG-074)', () => {
 
         gate.pass()
         await discarded
-        expect(await outcome).toEqual({ targetReached: false })
+        expect(await outcome).toEqual({ targetReached: false, programChanges: [] })
         expect((await db.workouts.get(workoutId))?.status).toBe('finished')
         expect((await program(programId)).completedDayIds).toEqual([pushId])
         expect(store().workout).toBeNull()

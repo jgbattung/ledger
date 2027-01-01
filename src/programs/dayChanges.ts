@@ -9,9 +9,19 @@ import { isCountedSet } from '@/workouts/model'
 /** An earlier exercise of the workout: where an added one goes in the day. */
 type Anchor = { programExerciseId?: string; exerciseRef: ExerciseRef }
 
+/** The targets a swap keeps. */
+type Targets = Pick<ProgramExercise, 'workingSets' | 'repMin' | 'repMax'>
+
 /** In `sets` and `remove`, `exerciseRef` is the exercise the program row has now. */
 export type DayChange =
-  | { kind: 'swap'; programExerciseId: string; from: ExerciseRef; to: ExerciseRef }
+  | {
+      kind: 'swap'
+      programExerciseId: string
+      from: ExerciseRef
+      to: ExerciseRef
+      /** Set by the sheet when its row states the kept targets; Finish leaves it out. */
+      shownTargets?: Targets
+    }
   | { kind: 'sets'; programExerciseId: string; exerciseRef: ExerciseRef; from: number; to: number }
   | {
       kind: 'add'
@@ -142,7 +152,17 @@ function stillFits(change: DayChange, dayRows: ProgramExercise[]): boolean {
   if (change.kind === 'add') return true
   const row = dayRows.find((candidate) => candidate.id === change.programExerciseId)
   if (!row) return false
-  if (change.kind === 'swap') return sameExercise(row.exerciseRef, change.from)
+  if (change.kind === 'swap') {
+    // Only what the sheet stated: other edits of the row are kept by the swap.
+    const shown = change.shownTargets
+    return (
+      sameExercise(row.exerciseRef, change.from) &&
+      (!shown ||
+        (row.workingSets === shown.workingSets &&
+          row.repMin === shown.repMin &&
+          row.repMax === shown.repMax))
+    )
+  }
   if (!sameExercise(row.exerciseRef, change.exerciseRef)) return false
   // A removal deletes the whole row, so any later edit of it counts.
   return change.kind === 'sets'

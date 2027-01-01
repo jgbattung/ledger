@@ -40,6 +40,13 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
+/** What the update offer states about the day as it is now, if both still exist. */
+async function loadOfferDay(programId: string, dayId: string) {
+  const tree = await programs.loadTree(programId)
+  const day = tree?.days.find((entry) => entry.day.id === dayId)
+  return day && { dayName: day.day.name, rows: day.exercises }
+}
+
 /**
  * The workout summary (`/workouts/:workoutId`, design-system 14). Finish lands
  * here with `state.fromFinish` (Done and Back go to the Dashboard); a past
@@ -76,16 +83,23 @@ export function WorkoutSummaryPage() {
   useEffect(() => {
     if (!changes?.length || !programId || !dayId) return
     let stale = false
-    void programs.loadTree(programId).then((tree) => {
-      const day = tree?.days.find((entry) => entry.day.id === dayId)
+    void loadOfferDay(programId, dayId).then((day) => {
       if (stale || !day) return
-      setOffer({ dayId, dayName: day.day.name, rows: day.exercises, changes })
+      setOffer({ dayId, changes, ...day })
       setOfferOpen(true)
     })
     return () => {
       stale = true
     }
   }, [changes, programId, dayId])
+
+  // The picks belong to the same changes: only the day's name and rows are replaced.
+  const reloadOffer = async () => {
+    if (!programId || !dayId) return
+    // A failed reload keeps the old offer; the sheet still shows its failed message.
+    const day = await loadOfferDay(programId, dayId).catch(() => undefined)
+    if (day) setOffer((current) => current && { ...current, ...day })
+  }
 
   // Answered: the history entry drops the changes, so a reload does not ask again.
   const answerOffer = () => {
@@ -222,6 +236,7 @@ export function WorkoutSummaryPage() {
           offer={offer}
           open={offerOpen}
           onDismiss={answerOffer}
+          onFailed={reloadOffer}
           onUpdated={() => {
             setUpdated(true)
             answerOffer()

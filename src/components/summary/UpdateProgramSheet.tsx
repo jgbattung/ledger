@@ -22,36 +22,47 @@ const setsLabel = (count: number) => `${count} ${count === 1 ? 'set' : 'sets'}`
 const targetLabel = (sets: number, repMin: number, repMax: number) =>
   `${setsLabel(sets)} of ${repMin === repMax ? repMin : `${repMin}-${repMax}`}`
 
+/**
+ * The targets a swap row states as kept, which the write then requires. None
+ * when a set row of its own states the sets, or the day's row lacks some.
+ */
+function statedTargets(programExerciseId: string, { rows, changes }: UpdateProgramOffer) {
+  if (
+    changes.some(
+      (change) => change.kind === 'sets' && change.programExerciseId === programExerciseId,
+    )
+  ) {
+    return undefined
+  }
+  const row = rows.find((candidate) => candidate.id === programExerciseId)
+  if (row?.workingSets == null || row.repMin == null || row.repMax == null) return undefined
+  const { workingSets, repMin, repMax } = row
+  return { workingSets, repMin, repMax }
+}
+
 /** The row's name and what saving it does, given what else is picked. */
 function describe(
   change: DayChange,
-  { rows, changes }: UpdateProgramOffer,
+  offer: UpdateProgramOffer,
   isPicked: (change: DayChange) => boolean,
 ): { title: string; detail: string } {
-  const swapOrSets = (kind: 'swap' | 'sets', programExerciseId: string) =>
-    changes.find((other) => other.kind === kind && other.programExerciseId === programExerciseId)
   const named = (ref: ExerciseRef, detail: string) => ({ title: exerciseName(ref), detail })
 
   switch (change.kind) {
     case 'swap': {
       const replaces = `Replaces ${exerciseName(change.from)}`
-      const row = rows.find((candidate) => candidate.id === change.programExerciseId)
-      // A set row of its own states the sets; a row without targets has none to state.
-      if (
-        swapOrSets('sets', change.programExerciseId) ||
-        row?.workingSets == null ||
-        row.repMin == null ||
-        row.repMax == null
-      ) {
-        return named(change.to, replaces)
-      }
+      const kept = statedTargets(change.programExerciseId, offer)
       return named(
         change.to,
-        `${replaces}, same ${targetLabel(row.workingSets, row.repMin, row.repMax)}`,
+        kept
+          ? `${replaces}, same ${targetLabel(kept.workingSets, kept.repMin, kept.repMax)}`
+          : replaces,
       )
     }
     case 'sets': {
-      const swap = swapOrSets('swap', change.programExerciseId)
+      const swap = offer.changes.find(
+        (other) => other.kind === 'swap' && other.programExerciseId === change.programExerciseId,
+      )
       const ref = swap?.kind === 'swap' && isPicked(swap) ? swap.to : change.exerciseRef
       return named(ref, `${setsLabel(change.to)} instead of ${change.from}`)
     }
@@ -68,18 +79,21 @@ function describe(
 /**
  * Asks which changes of a finished workout the program day keeps (LG-085).
  * Every change starts ticked. `onDismiss` is Not now or closing; `onUpdated`
- * follows a stored write.
+ * follows a stored write, and `onFailed` reloads the day after a refused one.
  */
 export function UpdateProgramSheet({
   offer,
   open,
   onDismiss,
   onUpdated,
+  onFailed,
 }: {
   offer: UpdateProgramOffer
   open: boolean
   onDismiss: () => void
   onUpdated: () => void
+  /** Resolves once `offer` holds the day as it is now. Never rejects. */
+  onFailed: () => Promise<void>
 }) {
   const { dayId, dayName, rows, changes } = offer
   const [unticked, setUnticked] = useState<ReadonlySet<number>>(new Set())
@@ -112,9 +126,18 @@ export function UpdateProgramSheet({
     setPending(true)
     setFailed(false)
     try {
-      await programs.updateDay(dayId, picks)
+      await programs.updateDay(
+        dayId,
+        picks.map((pick) =>
+          pick.kind === 'swap'
+            ? { ...pick, shownTargets: statedTargets(pick.programExerciseId, offer) }
+            : pick,
+        ),
+      )
       onUpdated()
     } catch {
+      // The rows must state the current targets before the next tap confirms them.
+      await onFailed()
       setFailed(true)
       setPending(false)
     }

@@ -187,17 +187,17 @@ describe('ProgramEditorPage - day actions and exercises', () => {
     }
     const PULL_UP = { exerciseRef: ref('pull-up'), workingSets: 3, repMin: 8, repMax: 12 }
 
-    /** Push (day notes, two exercises), Rest and Legs, opened on Push. */
+    /** Rest, Push (day notes, two exercises) and Legs, with Push selected: neither first nor last. */
     async function openSaved() {
       const draft = emptyDraft()
       draft.days = [
+        { id: crypto.randomUUID(), name: 'Rest', exercises: [] },
         {
           id: crypto.randomUUID(),
           name: 'Push',
           notes: 'Heavy week',
           exercises: [BENCH, PULL_UP].map((e) => ({ id: crypto.randomUUID(), ...e })),
         },
-        { id: crypto.randomUUID(), name: 'Rest', exercises: [] },
         {
           id: crypto.randomUUID(),
           name: 'Legs',
@@ -206,18 +206,18 @@ describe('ProgramEditorPage - day actions and exercises', () => {
       ]
       const id = await programs.saveTree(draft)
       const router = renderEditor(`/programs/${id}`)
-      await screen.findByRole('tablist')
+      await userEvent.click(await screen.findByRole('tab', { name: 'Push' }))
       return { id, router }
     }
 
     const tabNames = () => screen.getAllByRole('tab').map((tab) => tab.textContent)
 
-    it('adds a copy with the same notes, exercises and targets as the last day and opens it', async () => {
+    it('adds a copy of the selected day with the same notes, exercises and targets as the last day and opens it', async () => {
       const user = userEvent.setup()
       await openSaved()
       await user.click(screen.getByRole('button', { name: 'Duplicate' }))
 
-      expect(tabNames()).toEqual(['Push', 'Rest', 'Legs', 'Push copy'])
+      expect(tabNames()).toEqual(['Rest', 'Push', 'Legs', 'Push copy'])
       expect(screen.getByRole('tab', { name: 'Push copy' })).toHaveAttribute('aria-selected', 'true')
       expect(screen.getByLabelText('Day notes')).toHaveValue('Heavy week')
       const copy = useProgramDraftStore.getState().draft!.days[3]
@@ -247,7 +247,7 @@ describe('ProgramEditorPage - day actions and exercises', () => {
     it('a saved copy has its own ids, and editing it leaves the original day as it was', async () => {
       const user = userEvent.setup()
       const { id, router } = await openSaved()
-      const original = (await programs.loadTree(id))!.days[0]
+      const original = (await programs.loadTree(id))!.days[1]
       await user.click(screen.getByRole('button', { name: 'Duplicate' }))
       expect(tabNames()).toContain('Push copy')
       await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -255,7 +255,7 @@ describe('ProgramEditorPage - day actions and exercises', () => {
 
       const saved = (await programs.loadTree(id))!.days
       expect(saved).toHaveLength(4)
-      expect(saved[0]).toEqual(original)
+      expect(saved[1]).toEqual(original)
       expect(saved[3].exercises).toHaveLength(2)
       const ids = saved.flatMap(({ day, exercises }) => [day.id, ...exercises.map((e) => e.id)])
       expect(new Set(ids).size).toBe(ids.length)
@@ -271,7 +271,7 @@ describe('ProgramEditorPage - day actions and exercises', () => {
       const edited = (await programs.loadTree(id))!.days
       expect(edited[3].day.notes).toBe('Heavy week, then deload')
       expect(edited[3].exercises.map((e) => e.exerciseRef)).toEqual([BENCH.exerciseRef])
-      expect(edited[0]).toEqual(original)
+      expect(edited[1]).toEqual(original)
     })
 
     it('leaving without saving keeps the stored program as it was', async () => {

@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider, type InitialEntry } from 'react-rou
 import { db } from '@/db/ledger'
 import { programs } from '@/db/repos'
 import { resetDb } from '@/db/test-utils'
-import { exerciseName } from '@/programs/model'
+import { exerciseName, programTreeToDraft, type DraftExercise } from '@/programs/model'
 import { ProgramCompletePage } from '@/routes/ProgramCompletePage'
 import { SessionPage } from '@/routes/SessionPage'
 import { WorkoutSummaryPage } from '@/routes/WorkoutSummaryPage'
@@ -96,6 +96,13 @@ const storedDay = async (programId: string) =>
     row.repMin,
     row.repMax,
   ])
+
+/** Saves other targets for the first exercise of Push, as the editor in another tab does. */
+async function editFirstRow(programId: string, targets: Partial<DraftExercise>) {
+  const draft = programTreeToDraft((await programs.loadTree(programId))!)
+  Object.assign(draft.days[0].exercises[0], targets)
+  await programs.saveTree(draft)
+}
 
 /**
  * Waits for the summary and for the program reads it has started: IndexedDB
@@ -275,6 +282,53 @@ describe('updating the program from a finished workout', () => {
     expect(await storedDay(programId)).toEqual([
       [DIP, 3, 8, 12],
       [SQUAT, 3, 8, 12],
+    ])
+  })
+
+  it.each([
+    { edited: 'sets', targets: { workingSets: 5 }, shown: '5 sets of 8-12', stored: [5, 8, 12] },
+    { edited: 'lowest reps', targets: { repMin: 6 }, shown: '3 sets of 6-12', stored: [3, 6, 12] },
+    { edited: 'highest reps', targets: { repMax: 15 }, shown: '3 sets of 8-15', stored: [3, 8, 15] },
+  ])('refuses a swap whose $edited changed while the sheet was open, then saves the new targets it shows', async ({ targets, shown, stored }) => {
+    const { programId } = await startPush([BENCH, SQUAT])
+    await swap(BENCH, DIP)
+    await addSet(SQUAT)
+    logAll()
+    const { user } = await finishFromSession()
+    await screen.findByRole('dialog', { name: MANY })
+    await user.click(rowWith('4 sets instead of 3'))
+    expect(rowWith(`Replaces ${nameOf(BENCH)}, same 3 sets of 8-12`)).toBeChecked()
+    later()
+    await editFirstRow(programId, targets)
+    const edited = await allRows()
+
+    await user.click(updateButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILED)
+    expect(await allRows()).toEqual(edited)
+    expect(rowWith(`Replaces ${nameOf(BENCH)}, same ${shown}`)).toBeChecked()
+    expect(rowWith('4 sets instead of 3')).not.toBeChecked()
+
+    await user.click(updateButton())
+    expect(await screen.findByText('Push updated in your program')).toBeInTheDocument()
+    expect(await storedDay(programId)).toEqual([
+      [DIP, ...stored],
+      [SQUAT, 3, 8, 12],
+    ])
+  })
+
+  it('saves a swap at once when only the rest time changed while the sheet was open', async () => {
+    const { programId } = await startPush([BENCH])
+    await swap(BENCH, DIP)
+    logAll()
+    const { user } = await finishFromSession()
+    await screen.findByRole('dialog', { name: ONE })
+    later()
+    await editFirstRow(programId, { restSeconds: 240 })
+
+    await user.click(updateButton())
+    expect(await screen.findByText('Push updated in your program')).toBeInTheDocument()
+    expect((await programs.loadTree(programId))!.days[0].exercises).toMatchObject([
+      { exerciseRef: ref(DIP), restSeconds: 240, workingSets: 3, repMin: 8, repMax: 12 },
     ])
   })
 

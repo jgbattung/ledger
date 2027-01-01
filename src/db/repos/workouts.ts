@@ -2,6 +2,7 @@ import type { Table } from 'dexie'
 import { db } from '@/db/ledger'
 import { newId, now } from '@/db/ids'
 import { createRepo } from '@/db/repos/base'
+import { customExercises } from '@/db/repos/customExercises'
 import { programs } from '@/db/repos/programs'
 import { markDirty } from '@/db/repos/syncState'
 import { planEdit, type WorkoutEditDraft } from '@/workouts/edit'
@@ -122,6 +123,7 @@ export const workouts = {
         db.workouts,
         db.workoutExercises,
         db.sets,
+        db.customExercises,
         db.settings,
         db.syncState,
       ],
@@ -176,10 +178,11 @@ export const workouts = {
           await markDirty('workoutExercises', exerciseId)
 
           const previous = await this.previousSets(source.exerciseRef, workoutId)
+          const unilateral = await customExercises.isUnilateral(source.exerciseRef)
           let firstWeight = 0
           for (let setIndex = 0; setIndex < (source.workingSets ?? 1); setIndex += 1) {
             const setId = newId()
-            const fill = prefillFor(previous, setIndex)
+            const fill = prefillFor(previous, setIndex, unilateral)
             if (setIndex === 0) firstWeight = fill.weight
             await db.sets.put({
               id: setId,

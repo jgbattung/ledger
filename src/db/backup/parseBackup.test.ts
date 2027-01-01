@@ -321,7 +321,7 @@ function complete(): BackupFile {
   const fill = (table: string, id: string, fields: Row) => Object.assign(rowOf(file, table, id), fields)
   const at = 1_790_000_000_000
   fill('customExercises', 'row', {
-    secondaryMuscles: ['biceps'], equipmentTag: 'barbell', mechanic: 'compound', notes: 'Pause',
+    secondaryMuscles: ['biceps'], equipmentTag: 'barbell', mechanic: 'compound', notes: 'Pause', unilateral: true,
   })
   fill('exerciseMeta', 'fav', { lastUsed: { weight: 50, reps: 8, unit: 'kg', at } })
   fill('programs', 'block', { notes: 'Block one' })

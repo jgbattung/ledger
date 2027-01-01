@@ -35,6 +35,11 @@ const MECHANIC_OPTIONS = [
   { value: 'isolation', label: 'Isolation' },
 ] as const
 
+const MOVEMENT_OPTIONS = [
+  { value: 'bilateral', label: 'Bilateral' },
+  { value: 'unilateral', label: 'Unilateral' },
+] as const
+
 type Errors = { name?: string; primary?: string; mechanic?: string }
 
 /** The first message per field; the order is the on-screen order. */
@@ -176,6 +181,7 @@ export function CustomExerciseFormPage() {
       secondaryMuscles: draft.secondaryMuscles,
       equipmentTag: draft.equipmentTag,
       mechanic: draft.mechanic,
+      unilateral: draft.unilateral || undefined,
       notes: draft.notes.trim() || undefined,
     }
     const exercises = useCustomExerciseStore.getState()
@@ -299,6 +305,16 @@ export function CustomExerciseFormPage() {
               className={cn(errors.mechanic && 'ring-1 ring-foreground')}
             />
             <FieldError id="field-mechanic-error" message={errors.mechanic} alert />
+          </div>
+
+          <div>
+            <span className="mb-1.5 block text-sm text-muted-foreground">Movement</span>
+            <SegmentedControl
+              aria-label="Movement"
+              value={draft.unilateral ? 'unilateral' : 'bilateral'}
+              onValueChange={(value) => store().setUnilateral(value === 'unilateral')}
+              options={MOVEMENT_OPTIONS}
+            />
           </div>
 
           <div>

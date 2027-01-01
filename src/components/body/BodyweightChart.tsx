@@ -21,12 +21,13 @@ function EntryTip({
   active,
   payload,
   unit,
-}: Partial<TooltipContentProps<number, string>> & { unit: Unit }) {
+  allRange,
+}: Partial<TooltipContentProps<number, string>> & { unit: Unit; allRange: boolean }) {
   if (!active || !payload?.length) return null
   const { at, kg } = payload[0].payload as Datum
   return (
     <div className={tipBox}>
-      <p className="text-[13px] text-muted-foreground">{`${entryDate(at, now())}, ${entryTime(at)}`}</p>
+      <p className="text-[13px] text-muted-foreground">{`${entryDate(at, now(), allRange)}, ${entryTime(at)}`}</p>
       <p className="font-semibold">{`${formatWeight(kg, unit)} ${unitLabel(unit)}`}</p>
     </div>
   )
@@ -40,7 +41,15 @@ function dayTicks(data: Datum[]): number[] {
 }
 
 /** The weight of every entry over time, two or more, oldest first (design-system 25). */
-export function BodyweightChart({ entries, unit }: { entries: BodyMetric[]; unit: Unit }) {
+export function BodyweightChart({
+  entries,
+  unit,
+  allRange = false,
+}: {
+  entries: BodyMetric[]
+  unit: Unit
+  allRange?: boolean
+}) {
   const data: Datum[] = entries.map((entry) => ({
     at: entry.measuredAt,
     value: toDisplay(entry.value, unit),
@@ -68,7 +77,7 @@ export function BodyweightChart({ entries, unit }: { entries: BodyMetric[]; unit
           <XAxis {...timeAxis(dayTicks(data))} />
           <YAxis {...valueAxis(data.map((d) => d.value))} />
           <Tooltip
-            content={<EntryTip unit={unit} />}
+            content={<EntryTip unit={unit} allRange={allRange} />}
             cursor={{ stroke: 'var(--border)' }}
             isAnimationActive={false}
           />

@@ -44,7 +44,8 @@ export function BodyweightPage() {
   }
   const range = RANGES.find((r) => r.value === (hidden ? '3m' : chosen))!
   const inRange = withinDays(rows ?? [], range.days, at)
-  const dateText = (measuredAt: number) => entryDate(measuredAt, at, range.value === 'all')
+  const allRange = range.value === 'all'
+  const dateText = (measuredAt: number) => entryDate(measuredAt, at, allRange)
 
   // Time passing writes nothing, so render again when the oldest entry leaves the range
   // (the cutoff is inclusive), and when the app is shown again, as timers stop in sleep.
@@ -137,7 +138,7 @@ export function BodyweightPage() {
             )}
             {empty ? null : inRange.length > 1 ? (
               <div className="mt-3">
-                <BodyweightChart entries={inRange} unit={unit} />
+                <BodyweightChart entries={inRange} unit={unit} allRange={allRange} />
               </div>
             ) : (
               <p className="mt-2.5 text-sm text-muted-foreground">
@@ -198,6 +199,7 @@ export function BodyweightPage() {
         onSaved={showSaved}
         entry={sheet.entry}
         focusAfterDelete={logButton}
+        allRange={allRange}
       />
     </div>
   )

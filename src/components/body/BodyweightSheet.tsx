@@ -28,6 +28,8 @@ type BodyweightSheetProps = {
   entry?: BodyMetric
   /** Takes the focus after a delete, as the entry's row is gone. */
   focusAfterDelete?: RefObject<HTMLElement | null>
+  /** The page shows the All range, so dates from another year name it. */
+  allRange?: boolean
 }
 
 const INPUT = cn(FIELD_CLASS, 'aria-invalid:border-foreground')
@@ -42,6 +44,7 @@ export function BodyweightSheet({
   onSaved,
   entry,
   focusAfterDelete,
+  allRange = false,
 }: BodyweightSheetProps) {
   const unit = useUnit()
   const rows = useBodyweight()
@@ -176,7 +179,7 @@ export function BodyweightSheet({
             <FieldError id={`${ids}-weight`} alert message={errors.weight} />
           ) : !entry && last ? (
             <p className="mt-1.5 text-sm text-muted-foreground tabular-nums">
-              {`Last: ${formatWeight(last.value, unit)} ${unitLabel(unit)} on ${entryDate(last.measuredAt, now())}`}
+              {`Last: ${formatWeight(last.value, unit)} ${unitLabel(unit)} on ${entryDate(last.measuredAt, now(), allRange)}`}
             </p>
           ) : null}
 
@@ -247,7 +250,7 @@ export function BodyweightSheet({
           if (!opening && !deleting) leaveFor('form')
         }}
         title="Delete this entry?"
-        description={`${formatWeight(entry.value, unit)} ${unitLabel(unit)} on ${entryDate(entry.measuredAt, now())}, ${entryTime(entry.measuredAt)}.`}
+        description={`${formatWeight(entry.value, unit)} ${unitLabel(unit)} on ${entryDate(entry.measuredAt, now(), allRange)}, ${entryTime(entry.measuredAt)}.`}
         confirmLabel="Delete entry"
         cancelLabel="Keep it"
         tone="destructive"

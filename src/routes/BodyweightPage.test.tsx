@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import Dexie from 'dexie'
 import App from '@/App'
 import { db } from '@/db/ledger'
 import { settings } from '@/db/repos'
@@ -56,14 +57,14 @@ type User = ReturnType<typeof userEvent.setup>
 
 const rows = () => screen.queryAllByRole('button', { name: /\d (kg|lb)\b/ })
 
-/** Waits until the list shows exactly these weights, newest first. */
-const expectListed = (...weights: string[]) =>
-  waitFor(() =>
-    expect(rows().map((row) => /[\d.]+ (kg|lb)/.exec(row.textContent!)?.[0])).toEqual(weights),
-  )
+const listed = () => rows().map((row) => /[\d.]+ (kg|lb)/.exec(row.textContent!)?.[0])
 
-const expectChart = (name: string) =>
-  waitFor(() => expect(screen.getByRole('img', { name: /^Bodyweight in/ })).toHaveAccessibleName(name))
+/** Waits until the list shows exactly these weights, newest first. */
+const expectListed = (...weights: string[]) => waitFor(() => expect(listed()).toEqual(weights))
+
+const chart = () => screen.getByRole('img', { name: /^Bodyweight in/ })
+
+const expectChart = (name: string) => waitFor(() => expect(chart()).toHaveAccessibleName(name))
 
 const range = (name: string) => screen.getByRole('radio', { name })
 
@@ -90,6 +91,17 @@ const pick = (sheet: HTMLElement, name: 'Date' | 'Time', value: string) =>
 
 const save = (user: User, sheet: HTMLElement) =>
   user.click(within(sheet).getByRole('button', { name: 'Save' }))
+
+/** Locks the table, so the app's next write waits until `release`. */
+function holdWrites() {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const done = db.transaction('rw', db.bodyMetrics, () => Dexie.waitFor(gate))
+  return async () => {
+    release()
+    await done
+  }
+}
 
 const expectClosed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
@@ -405,4 +417,159 @@ it('still lists the last entry, 60 days old, after the others were deleted in th
   const confirm = await screen.findByRole('dialog', { name: 'Delete this entry?' })
   await user.click(within(confirm).getByRole('button', { name: 'Delete entry' }))
   await expectListed('80 kg')
+})
+
+it('locks a log while its save runs, and unlocks it with the submitted values when the save fails', async () => {
+  const { user } = await openPage()
+  const sheet = await openLog(user)
+  await typeWeight(user, sheet, '78.4')
+  pick(sheet, 'Date', '2026-12-24')
+
+  const fail = vi.fn(() => {
+    throw new Error('disk full')
+  })
+  db.bodyMetrics.hook('creating', fail)
+  const release = holdWrites()
+  try {
+    await save(user, sheet)
+    await user.type(field(sheet, 'Weight'), '9')
+    pick(sheet, 'Date', '2026-12-25')
+    pick(sheet, 'Time', '05:00')
+    await user.keyboard('{Escape}')
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }))
+    await save(user, sheet)
+
+    expect(fail).not.toHaveBeenCalled()
+
+    await release()
+    expect(await within(sheet).findByText("Couldn't save. Try again.")).toBeVisible()
+    expect(fail).toHaveBeenCalledOnce()
+  } finally {
+    await release()
+    db.bodyMetrics.hook('creating').unsubscribe(fail)
+  }
+  expect(screen.getByRole('dialog', { name: 'Log bodyweight' })).toBeVisible()
+  expect(field(sheet, 'Weight')).toHaveValue('78.4')
+  expect(field(sheet, 'Date')).toHaveValue('2026-12-24')
+  expect(field(sheet, 'Time')).toHaveValue('07:10')
+  expect(await stored()).toEqual([])
+
+  await typeWeight(user, sheet, '79')
+  await save(user, sheet)
+  await expectClosed()
+  expect(await stored()).toEqual([
+    { type: 'bodyweight', value: 79, measuredAt: new Date(2026, 11, 24, 7, 10).getTime() },
+  ])
+})
+
+it('locks an edit while its save runs, and closes it once the submitted values are stored', async () => {
+  await store({ value: 80, measuredAt: NOW - DAY })
+  const { user } = await openPage()
+  const sheet = await openEntry(user, /80 kg/)
+  await typeWeight(user, sheet, '78.4')
+
+  const release = holdWrites()
+  try {
+    await save(user, sheet)
+    await user.type(field(sheet, 'Weight'), '9')
+    await user.click(within(sheet).getByRole('button', { name: 'Delete entry' }))
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: 'Edit entry' })).toBeVisible()
+    expect(field(sheet, 'Weight')).toHaveValue('78.4')
+  } finally {
+    await release()
+  }
+
+  await expectClosed()
+  await expectListed('78.4 kg')
+  expect(await stored()).toEqual([{ type: 'bodyweight', value: 78.4, measuredAt: NOW - DAY }])
+})
+
+/**
+ * From here the page's timers run only when the test moves the clock. Testing
+ * Library's async helpers need a running `setTimeout`, so do not use them after this.
+ */
+const fakeTimers = () =>
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW })
+
+const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+
+it('drops an entry from the open page once it passes the cutoff', async () => {
+  await store(
+    { value: 80, measuredAt: NOW - DAY },
+    { value: 79, measuredAt: NOW - 3_600_000 },
+    { value: 78.4, measuredAt: NOW },
+  )
+  await openPage()
+  await expectListed('78.4 kg', '79 kg', '80 kg')
+  fakeTimers()
+  fireEvent.click(range('1 month'))
+
+  // Exactly 30 days old, after a wait longer than one browser timer can hold.
+  pass(29 * DAY)
+  expect(listed()).toEqual(['78.4 kg', '79 kg', '80 kg'])
+  expect(screen.getByText('3 in the last month')).toBeVisible()
+
+  pass(1)
+  expect(listed()).toEqual(['78.4 kg', '79 kg'])
+  expect(screen.getByText('2 in the last month')).toBeVisible()
+  expect(chart()).toHaveAccessibleName(
+    'Bodyweight in kg, 2 entries, 1 Jan 2027 to 1 Jan 2027. First 79, lowest 78.4, highest 79, latest 78.4.',
+  )
+})
+
+it('drops an entry that passed the cutoff while the app was hidden', async () => {
+  await store({ value: 80, measuredAt: NOW - 89 * DAY }, { value: 78.4, measuredAt: NOW })
+  await openPage()
+  await expectListed('78.4 kg', '80 kg')
+
+  // The phone slept: the clock moved on, and the page's timer still has a day to wait.
+  vi.setSystemTime(NOW + 2 * DAY)
+  fireEvent(document, new Event('visibilitychange'))
+  await expectListed('78.4 kg')
+  expect(screen.getByText('1 in the last 3 months')).toBeVisible()
+  expect(screen.getByText('Log another entry to see your trend.')).toBeVisible()
+  expect(screen.queryByRole('img', { name: /^Bodyweight in/ })).toBeNull()
+})
+
+it('brings the range control back when a lone entry passes 90 days on the open page', async () => {
+  await store({ value: 80, measuredAt: NOW - 90 * DAY })
+  window.history.pushState(null, '', '/more/bodyweight')
+  fakeTimers()
+  render(<App />)
+  for (let turn = 0; turn < 500 && listed().length === 0; turn++) {
+    await act(() => new Promise<void>((resolve) => setImmediate(resolve)))
+    pass(0)
+  }
+  expect(listed()).toEqual(['80 kg'])
+  expect(screen.queryByRole('radio')).toBeNull()
+
+  pass(1)
+  expect(range('3 months')).toBeChecked()
+  expect(screen.getByText('No entries in this range.')).toBeVisible()
+  expect(listed()).toEqual([])
+  fireEvent.click(range('All'))
+  expect(listed()).toEqual(['80 kg'])
+})
+
+it('names the year of an entry from another calendar year in All, in its row, the last entry hint and the delete confirm', async () => {
+  await store(
+    { value: 80, measuredAt: NOW - 20 * DAY },
+    { value: 78.4, measuredAt: new Date(2026, 11, 24, 7, 10).getTime() },
+  )
+  const { user } = await openPage()
+  await expectListed('78.4 kg', '80 kg')
+  await user.click(range('All'))
+  expect(rows()[0]).toHaveTextContent(/Thu 24 Dec 2026/)
+
+  const log = await openLog(user)
+  expect(await within(log).findByText('Last: 78.4 kg on Thu 24 Dec 2026')).toBeVisible()
+  await user.click(within(log).getByRole('button', { name: 'Close' }))
+  await expectClosed()
+
+  const sheet = await openEntry(user, /78\.4 kg/)
+  await user.click(within(sheet).getByRole('button', { name: 'Delete entry' }))
+  expect(await screen.findByRole('dialog', { name: 'Delete this entry?' })).toHaveTextContent(
+    '78.4 kg on Thu 24 Dec 2026, 7:10 AM.',
+  )
 })

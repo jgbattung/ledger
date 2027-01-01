@@ -78,6 +78,8 @@ const orNull =
 const string: Check = (value) => typeof value === 'string'
 const boolean: Check = (value) => typeof value === 'boolean'
 const blob: Check = (value) => value instanceof Blob
+// Ids go into route paths as they are; the app only creates UUIDs and catalog slugs.
+const id: Check = (value) => typeof value === 'string' && /^[\w-]+$/.test(value)
 /** Weights and body measures: fractions allowed. */
 const measure: Check = (value) => Number.isFinite(value) && (value as number) >= 0
 
@@ -101,9 +103,9 @@ const equipment = choice<Equipment>({
 const source = choice<ExerciseRef['source']>({ db: true, custom: true })
 const unit = choice<Settings['unit']>({ kg: true, lb: true })
 
-const exerciseRef = object<ExerciseRef>({ source, exerciseId: string })
+const exerciseRef = object<ExerciseRef>({ source, exerciseId: id })
 
-const record = { id: string, createdAt: time, updatedAt: time, deletedAt: orNull(time) }
+const record = { id, createdAt: time, updatedAt: time, deletedAt: orNull(time) }
 
 const targets = {
   workingSets: optional(within(TARGET_LIMITS.sets)),
@@ -142,7 +144,7 @@ const ROWS: Record<string, Check> = {
   exerciseMeta: object<ExerciseMeta>({
     ...record,
     source,
-    exerciseId: string,
+    exerciseId: id,
     isFavorite: boolean,
     lastUsed: optional(
       object<NonNullable<ExerciseMeta['lastUsed']>>({
@@ -160,13 +162,13 @@ const ROWS: Record<string, Check> = {
     isActive: boolean,
     isArchived: boolean,
     currentDayIndex: index,
-    completedDayIds: optional(listOf(string)),
+    completedDayIds: optional(listOf(id)),
     currentCycleIndex: index,
     targetCycleCount: optional(within(TARGET_LIMITS.cycles)),
   }),
   programDays: object<ProgramDay>({
     ...record,
-    programId: string,
+    programId: id,
     orderIndex: index,
     name: string,
     isRestDay: optional(boolean),
@@ -175,14 +177,14 @@ const ROWS: Record<string, Check> = {
   programExercises: object<ProgramExercise>({
     ...record,
     ...targets,
-    programDayId: string,
+    programDayId: id,
     orderIndex: index,
     exerciseRef,
   }),
   workouts: object<Workout>({
     ...record,
-    programId: optional(string),
-    programDayId: optional(string),
+    programId: optional(id),
+    programDayId: optional(id),
     name: string,
     startedAt: time,
     finishedAt: optional(time),
@@ -195,7 +197,7 @@ const ROWS: Record<string, Check> = {
   }),
   workoutExercises: object<WorkoutExercise>({
     ...record,
-    workoutId: string,
+    workoutId: id,
     orderIndex: index,
     exerciseRef,
     notes: optional(string),
@@ -204,7 +206,7 @@ const ROWS: Record<string, Check> = {
   }),
   sets: object<SetRecord>({
     ...record,
-    workoutExerciseId: string,
+    workoutExerciseId: id,
     orderIndex: index,
     type: choice<SetRecord['type']>({ warmup: true, working: true }),
     weight: measure,

@@ -19,6 +19,7 @@ export type FormDraft = {
   secondaryMuscles: Muscle[]
   equipmentTag?: Equipment
   mechanic?: Mechanic
+  unilateral: boolean
   notes: string
 }
 
@@ -52,6 +53,7 @@ type FormState = {
   setSecondaryMuscles: (muscles: Muscle[]) => void
   setEquipmentTag: (value: Equipment | undefined) => void
   setMechanic: (value: Mechanic) => void
+  setUnilateral: (value: boolean) => void
   setNotes: (notes: string) => void
   setPendingPick: (ref: ExerciseRef) => void
   /** Returns the pending pick and clears it. */
@@ -64,6 +66,7 @@ const EMPTY: FormDraft = {
   name: '',
   primaryMuscles: [],
   secondaryMuscles: [],
+  unilateral: false,
   notes: '',
 }
 
@@ -87,6 +90,7 @@ function draftFromSource(from: ExerciseRef): FormDraft | undefined {
       secondaryMuscles: [...exercise.secondaryMuscles],
       equipmentTag: exercise.equipment,
       mechanic: exercise.mechanic,
+      unilateral: false,
       notes: '',
     }
   }
@@ -98,6 +102,7 @@ function draftFromSource(from: ExerciseRef): FormDraft | undefined {
     secondaryMuscles: [...row.secondaryMuscles],
     equipmentTag: row.equipmentTag,
     mechanic: row.mechanic,
+    unilateral: row.unilateral === true,
     notes: '',
   }
 }
@@ -112,6 +117,7 @@ function initialDraft({ mode, name, from, editingId }: StartOptions): FormDraft 
         secondaryMuscles: [...row.secondaryMuscles],
         equipmentTag: row.equipmentTag,
         mechanic: row.mechanic,
+        unilateral: row.unilateral === true,
         notes: row.notes ?? '',
       }
     }
@@ -160,6 +166,7 @@ export const useCustomExerciseFormStore = create<FormState>()((set, get) => ({
 
   setEquipmentTag: (equipmentTag) => set((s) => ({ draft: { ...s.draft, equipmentTag } })),
   setMechanic: (mechanic) => set((s) => ({ draft: { ...s.draft, mechanic } })),
+  setUnilateral: (unilateral) => set((s) => ({ draft: { ...s.draft, unilateral } })),
   setNotes: (notes) => set((s) => ({ draft: { ...s.draft, notes } })),
 
   setPendingPick: (ref) => set({ pendingPick: ref }),

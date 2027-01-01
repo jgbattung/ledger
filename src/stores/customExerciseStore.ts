@@ -12,7 +12,7 @@ import type { CustomExercise } from '@/db/types'
 
 export type CustomExerciseInput = Pick<
   CustomExercise,
-  'name' | 'primaryMuscles' | 'secondaryMuscles' | 'equipmentTag' | 'mechanic' | 'notes'
+  'name' | 'primaryMuscles' | 'secondaryMuscles' | 'equipmentTag' | 'mechanic' | 'unilateral' | 'notes'
 >
 
 type CustomExerciseState = {

@@ -38,6 +38,8 @@ export type CustomExercise = BaseRecord & {
   equipmentTag?: Equipment
   mechanic?: Mechanic
   notes?: string
+  /** Only `true` is stored; absent means Bilateral. */
+  unilateral?: boolean
 }
 
 export type ExerciseMeta = BaseRecord & {

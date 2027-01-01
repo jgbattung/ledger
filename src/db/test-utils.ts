@@ -13,7 +13,16 @@ export async function resetDb(): Promise<void> {
 }
 
 /** The tables of the transactions that the recovery tests hold. */
-export const FINISH_SCOPE = ['workouts', 'workoutExercises', 'sets', 'programs', 'programDays', 'settings', 'syncState']
+export const FINISH_SCOPE = [
+  'workouts',
+  'workoutExercises',
+  'sets',
+  'programs',
+  'programDays',
+  'programExercises',
+  'settings',
+  'syncState',
+]
 export const SET_WRITE_SCOPE = ['sets', 'settings', 'syncState']
 
 /**

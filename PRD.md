@@ -186,6 +186,7 @@ Conventions: "MUST" requirements are v1 acceptance criteria. Each requirement is
 - **LOG-14** — In-progress workout survives app kill/reload (persisted continuously to Dexie) and can be **resumed** or **discarded**. Only one workout may be in progress at a time. *Accept: force-close mid-workout; reopen; banner offers resume/discard.* A failed local write keeps the edit on screen with Retry and holds Finish until it is saved; a forced close recovers the last committed write. Finishing a workout and advancing the program are saved together, and a failed Finish leaves the workout open with Retry.
 - **LOG-15** — Units toggle (kg/lb) converts all displayed weights app-wide; stored values are unaffected (see 3.13). *Accept: toggle to lb; 100 kg set shows 220.5 lb; toggle back shows 100 kg exactly.*
 - **LOG-16** — Supersets, drop sets, myoreps, and failure sets do not exist: no UI, no data fields, no set types beyond `warmup`/`working`. *Accept: code/type search confirms absence.*
+- **LOG-17** — After a workout that changed its program day (an exercise swapped, working sets added or removed, an exercise added or removed), the summary asks once which of the changes the program keeps. *Accept: after such a workout, the summary asks once which changes the program keeps, and only the trained day changes.*
 
 ### 5.4 Rest Timer (TIM)
 

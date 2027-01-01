@@ -1,13 +1,19 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { format } from 'date-fns'
-import { MessageSquareText, Pencil, Upload } from 'lucide-react'
+import { Check, MessageSquareText, Pencil, Upload } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
 import { LoggedSetLine } from '@/components/library/LoggedSetLine'
 import { MuscleLegend, MuscleMap, WorkedMuscles } from '@/components/summary/MuscleMap'
+import {
+  UpdateProgramSheet,
+  type UpdateProgramOffer,
+} from '@/components/summary/UpdateProgramSheet'
 import { WorkoutRecords } from '@/components/summary/WorkoutRecords'
+import { programs } from '@/db/repos'
 import { workoutEditPath, workoutSharePath } from '@/lib/paths'
 import { useGoBack } from '@/lib/useGoBack'
+import type { DayChange } from '@/programs/dayChanges'
 import { exerciseName } from '@/programs/model'
 import { useUnit } from '@/settings/SettingsProvider'
 import { unitLabel } from '@/workouts/units'
@@ -34,10 +40,18 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
+/** What the update offer states about the day as it is now, if both still exist. */
+async function loadOfferDay(programId: string, dayId: string) {
+  const tree = await programs.loadTree(programId)
+  const day = tree?.days.find((entry) => entry.day.id === dayId)
+  return day && { dayName: day.day.name, rows: day.exercises }
+}
+
 /**
  * The workout summary (`/workouts/:workoutId`, design-system 14). Finish lands
  * here with `state.fromFinish` (Done and Back go to the Dashboard); a past
  * workout opens it from the exercise History tab (Back is history-aware).
+ * `state.programChanges` opens the program update sheet over it, once.
  */
 export function WorkoutSummaryPage() {
   const { workoutId } = useParams()
@@ -46,13 +60,52 @@ export function WorkoutSummaryPage() {
   const navigate = useNavigate()
   const goBack = useGoBack('/')
   const unit = useUnit()
-  const fromFinish = (location.state as { fromFinish?: boolean } | null)?.fromFinish === true
+  const routeState = location.state as {
+    fromFinish?: boolean
+    programChanges?: DayChange[]
+  } | null
+  const fromFinish = routeState?.fromFinish === true
+  const changes = routeState?.programChanges
 
   const session = state.status === 'ready' ? state.session : null
   const summary = useMemo(
     () => (session ? summarizeWorkout(session, primaryMusclesOf, Date.now()) : null),
     [session],
   )
+
+  // Kept after it is answered, so the sheet keeps its content while it closes.
+  const [offer, setOffer] = useState<UpdateProgramOffer | null>(null)
+  const [offerOpen, setOfferOpen] = useState(false)
+  const [updated, setUpdated] = useState(false)
+  const programId = session?.workout.programId
+  const dayId = session?.workout.programDayId
+
+  useEffect(() => {
+    if (!changes?.length || !programId || !dayId) return
+    let stale = false
+    void loadOfferDay(programId, dayId).then((day) => {
+      if (stale || !day) return
+      setOffer({ dayId, changes, ...day })
+      setOfferOpen(true)
+    })
+    return () => {
+      stale = true
+    }
+  }, [changes, programId, dayId])
+
+  // The picks belong to the same changes: only the day's name and rows are replaced.
+  const reloadOffer = async () => {
+    if (!programId || !dayId) return
+    // A failed reload keeps the old offer; the sheet still shows its failed message.
+    const day = await loadOfferDay(programId, dayId).catch(() => undefined)
+    if (day) setOffer((current) => current && { ...current, ...day })
+  }
+
+  // Answered: the history entry drops the changes, so a reload does not ask again.
+  const answerOffer = () => {
+    setOfferOpen(false)
+    navigate(location.pathname, { replace: true, state: { fromFinish: true } })
+  }
 
   if (state.status === 'missing') return <Navigate to="/" replace />
   if (state.status === 'in_progress') return <Navigate to="/session" replace />
@@ -92,6 +145,12 @@ export function WorkoutSummaryPage() {
         <div className="px-4 pt-0.5">
           <h1 className="text-2xl leading-tight font-semibold">{workout.name}</h1>
           <p className="mt-1 text-sm text-muted-foreground tabular-nums">{meta}</p>
+          {updated && offer ? (
+            <p role="status" className="mt-2.5 flex items-center gap-1.5 text-sm font-medium">
+              <Check className="size-3.5 shrink-0" aria-hidden="true" />
+              {offer.dayName} updated in your program
+            </p>
+          ) : null}
           {workout.notes ? (
             <p className="mt-2.5 flex gap-1.5 text-sm">
               <MessageSquareText
@@ -172,6 +231,18 @@ export function WorkoutSummaryPage() {
           </button>
         ) : null}
       </div>
+      {offer ? (
+        <UpdateProgramSheet
+          offer={offer}
+          open={offerOpen}
+          onDismiss={answerOffer}
+          onFailed={reloadOffer}
+          onUpdated={() => {
+            setUpdated(true)
+            answerOffer()
+          }}
+        />
+      ) : null}
     </div>
   )
 }

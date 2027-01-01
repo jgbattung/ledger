@@ -5,6 +5,7 @@ import { createRepo } from '@/db/repos/base'
 import { customExercises } from '@/db/repos/customExercises'
 import { programs } from '@/db/repos/programs'
 import { markDirty } from '@/db/repos/syncState'
+import { findDayChanges, type DayChange } from '@/programs/dayChanges'
 import { planEdit, type WorkoutEditDraft } from '@/workouts/edit'
 import { BLANK_SET, isCountedSet, prefillFor, toTargetsSnapshot } from '@/workouts/model'
 import { warmupCount, warmupSetFields } from '@/workouts/warmups'
@@ -385,8 +386,11 @@ export const workouts = {
    * workout writes nothing; a discarded one is rejected. A removed day or
    * program does not stop the finish.
    * `targetReached` is true when this finish completed the program's target.
+   * `programChanges` is what the workout changed in its program day, found
+   * before the unchecked sets are dropped; empty when the day or program is
+   * gone, and on a repeat.
    */
-  async finish(id: string): Promise<{ targetReached: boolean }> {
+  async finish(id: string): Promise<{ targetReached: boolean; programChanges: DayChange[] }> {
     return db.transaction(
       'rw',
       [
@@ -395,20 +399,49 @@ export const workouts = {
         db.sets,
         db.programs,
         db.programDays,
+        db.programExercises,
         db.settings,
         db.syncState,
       ],
       async () => {
         const row = await db.workouts.get(id)
         if (!row || row.deletedAt != null) throw new Error('Workout not found')
-        if (row.status === 'finished') return { targetReached: false }
+        if (row.status === 'finished') return { targetReached: false, programChanges: [] }
         if (row.status === 'discarded') throw new Error('Workout was discarded')
         const timestamp = now()
         const exercises = await db.workoutExercises.where('workoutId').equals(id).toArray()
+        const logged = []
         for (const exercise of exercises) {
-          if (exercise.deletedAt != null) continue
           const rows = await db.sets.where('workoutExerciseId').equals(exercise.id).toArray()
-          for (const set of rows) {
+          logged.push({ exercise, sets: rows })
+        }
+
+        const { programId, programDayId } = row
+        let liveDay: { programId: string; dayId: string } | null = null
+        let programChanges: DayChange[] = []
+        if (programId && programDayId) {
+          const program = await db.programs.get(programId)
+          const day = await db.programDays.get(programDayId)
+          if (
+            program &&
+            program.deletedAt == null &&
+            day &&
+            day.deletedAt == null &&
+            day.programId === programId
+          ) {
+            liveDay = { programId, dayId: programDayId }
+            const programRows = (
+              await db.programExercises.where('programDayId').equals(programDayId).toArray()
+            )
+              .filter((source) => source.deletedAt == null)
+              .sort(byOrder)
+            programChanges = findDayChanges(row.startedAt, logged, programRows)
+          }
+        }
+
+        for (const { exercise, sets } of logged) {
+          if (exercise.deletedAt != null) continue
+          for (const set of sets) {
             if (set.deletedAt != null || set.completedAt != null) continue
             await db.sets.update(set.id, { deletedAt: timestamp, updatedAt: timestamp })
             await markDirty('sets', set.id)
@@ -425,21 +458,9 @@ export const workouts = {
         })
         await markDirty('workouts', id)
 
-        const { programId, programDayId } = row
-        if (programId && programDayId) {
-          const program = await db.programs.get(programId)
-          const day = await db.programDays.get(programDayId)
-          if (
-            program &&
-            program.deletedAt == null &&
-            day &&
-            day.deletedAt == null &&
-            day.programId === programId
-          ) {
-            return programs.completeDay(programId, programDayId)
-          }
-        }
-        return { targetReached: false }
+        if (!liveDay) return { targetReached: false, programChanges }
+        const { targetReached } = await programs.completeDay(liveDay.programId, liveDay.dayId)
+        return { targetReached, programChanges }
       },
     )
   },

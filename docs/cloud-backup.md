@@ -2,7 +2,7 @@
 
 Cloud backup uses two Supabase projects, `ledger-test` and `ledger-prod`. Only one account, yours, can use each. The app shows the cloud controls in test builds only, and nothing is uploaded yet. Nothing below has been done yet.
 
-Run the commands in Windows PowerShell, from the project folder. Use only the publishable key, which starts with `sb_publishable_`. Never put a secret key (`sb_secret_`) or the `service_role` key in a file, a variable or a chat. Set no variables in Vercel until LG-080.
+Run the commands in Windows PowerShell, from the project folder. Use only the publishable key, which starts with `sb_publishable_`. Never put a secret key (`sb_secret_`) or the `service_role` key in a file, a variable or a chat. There is one exception: to reset a [lost password](#lost-password) you type a temporary secret key at a hidden prompt, and delete the key afterwards. It still never goes in a file, an environment variable or a chat. Set no variables in Vercel until LG-080.
 
 ## Set up (once for `ledger-test`, then once for `ledger-prod`)
 
@@ -80,14 +80,28 @@ Remove-Item Env:CLOUD_*
 
 `npm run dev:cloud:local` is a separate version on port 5176, for the local stack (`npm run cloud:start`). It ignores `.env.cloud-test`.
 
+## Lost password
+
+The app has no password reset. These steps change the password of the same user through the project's admin API, so the existing copies stay reachable. Never delete and recreate the user: the copies belong to the user's ID, and a new user cannot reach them. Never put a password in the SQL editor.
+
+1. In the project's dashboard, under Settings, API Keys, create a new secret key only for this, for example named `password_reset`. Under Authentication, Users, copy the owner's user ID.
+2. Replace `PROJECT_REF` and `USER_ID`, then paste the whole block into PowerShell. It asks for the secret key, then the new password. Both stay inside the block and are gone when it ends.
+
+   ```powershell
+   & {
+     $ErrorActionPreference = 'Stop'
+     $key = [Net.NetworkCredential]::new('', (Read-Host 'Secret key' -AsSecureString)).Password
+     $password = [Net.NetworkCredential]::new('', (Read-Host 'New password' -AsSecureString)).Password
+     $body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json @{ password = $password }))
+     Invoke-RestMethod -Method Put -Uri 'https://PROJECT_REF.supabase.co/auth/v1/admin/users/USER_ID' -UserAgent 'ledger-setup' -Headers @{ apikey = $key } -ContentType 'application/json' -Body $body | Out-Null
+     'Password changed'
+   }
+   ```
+
+3. Delete that secret key in the dashboard, whether the change worked or not. Then sign in with the new password and save it in the password manager.
+
+Do not trim the block. Supabase refuses a secret key sent with a browser's user agent, and PowerShell's default looks like one, hence `-UserAgent`. The answer holds your email, hence `Out-Null`. Windows PowerShell 5.1 otherwise changes accented letters, hence the UTF-8 body. `Stop` keeps a failed change from printing "Password changed".
+
 ## Later
-
-- **Lost password:** the app has no password reset. In the project's SQL editor, run the statement below with your new password and your email. Do not save the query.
-
-  ```sql
-  update auth.users
-  set encrypted_password = extensions.crypt('NEW_PASSWORD', extensions.gen_salt('bf'))
-  where email = 'OWNER_EMAIL';
-  ```
 
 - **Paused project:** a Free project pauses after a week without use. The phone keeps working. Resume the project in the Supabase dashboard.

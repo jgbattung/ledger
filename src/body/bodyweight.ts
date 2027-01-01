@@ -7,6 +7,20 @@ const LIMITS: Record<Unit, [number, number]> = { kg: [20, 300], lb: [45, 660] }
 
 const YEAR_MS = 365 * 86_400_000
 
+export type Range = '1m' | '3m' | '1y' | 'all'
+
+export const RANGES: { value: Range; label: string; days: number; count: string }[] = [
+  { value: '1m', label: '1 month', days: 30, count: 'in the last month' },
+  { value: '3m', label: '3 months', days: 90, count: 'in the last 3 months' },
+  { value: '1y', label: '1 year', days: 365, count: 'in the last year' },
+  { value: 'all', label: 'All', days: Infinity, count: 'in total' },
+]
+
+/** The rows measured in the last `days` days, the cutoff included, with no upper bound. */
+export function withinDays<T extends { measuredAt: number }>(rows: T[], days: number, now: number): T[] {
+  return rows.filter((row) => row.measuredAt >= now - days * 86_400_000)
+}
+
 /** Typed weight text to kg, or the message to show. */
 export function parseWeight(text: string, unit: Unit): { kg: number } | { error: string } {
   const trimmed = text.trim()

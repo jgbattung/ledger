@@ -145,7 +145,7 @@ const sessionCount = (n: number) => `${n} ${n === 1 ? 'session' : 'sessions'}`
 
 const dateRange = (dates: number[]) => `${day(dates[0])} to ${day(dates[dates.length - 1])}`
 
-const timeAxis = (dates: number[]) => ({
+export const timeAxis = (dates: number[]) => ({
   dataKey: 'at',
   type: 'number' as const,
   scale: 'time' as const,
@@ -161,7 +161,7 @@ const timeAxis = (dates: number[]) => ({
 })
 
 /** The padded domain rounded out to round-numbered ticks, at most five or so. */
-function valueAxis(values: number[], integer = false) {
+export function valueAxis(values: number[], integer = false) {
   const [lo, hi] = pad(Math.min(...values), Math.max(...values), 1)
   const magnitude = 10 ** Math.floor(Math.log10((hi - lo) / 4))
   const step = [1, 2, integer ? 5 : 2.5, 5, 10].map((m) => m * magnitude).find((s) => (hi - lo) / s <= 4)!
@@ -179,7 +179,7 @@ function valueAxis(values: number[], integer = false) {
   }
 }
 
-const seriesDot = { fill: 'var(--series-weight)', stroke: 'var(--background)', strokeWidth: 2 }
+export const seriesDot = { fill: 'var(--series-weight)', stroke: 'var(--background)', strokeWidth: 2 }
 
 /** A dot on every point up to 14; above that only on the first, highest and latest. */
 function lineDot(values: number[]) {

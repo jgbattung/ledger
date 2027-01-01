@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { ChevronRight, Plus } from 'lucide-react'
-import { entryDate, entryTime } from '@/body/bodyweight'
+import { entryDate, entryTime, RANGES, withinDays, type Range } from '@/body/bodyweight'
 import { useBodyweight } from '@/body/useBodyweight'
 import { BackLink } from '@/components/BackLink'
+import { BodyweightChart } from '@/components/body/BodyweightChart'
 import { BodyweightSheet } from '@/components/body/BodyweightSheet'
+import { SegmentedControl } from '@/components/ui/segmented-control'
 import { now } from '@/db/ids'
 import { cn } from '@/lib/utils'
 import { useSettings } from '@/settings/SettingsProvider'
@@ -23,6 +25,26 @@ export function BodyweightPage() {
   const latest = rows?.at(-1)
   const empty = ready && rows.length === 0
   const weight = (kg: number) => `${formatWeight(kg, unit)} ${unitLabel(unit)}`
+
+  // A single entry within 90 days needs no range control, and the page then uses 3 months.
+  const [chosen, setChosen] = useState<Range>('3m')
+  const hidden = rows?.length === 1 && withinDays(rows, 90, at).length === 1
+  // Reset only on becoming hidden: just after a save the rows can still be the old ones.
+  const [wasHidden, setWasHidden] = useState(false)
+  if (hidden !== wasHidden) {
+    setWasHidden(hidden)
+    if (hidden) setChosen('3m')
+  }
+  const range = RANGES.find((r) => r.value === (hidden ? '3m' : chosen))!
+  const inRange = withinDays(rows ?? [], range.days, at)
+  const dateText = (measuredAt: number) => entryDate(measuredAt, at, range.value === 'all')
+
+  /** A saved entry outside the range in use switches to All, so it is always visible. */
+  const showSaved = (measuredAt: number) =>
+    setChosen((current) => {
+      const { days } = RANGES.find((r) => r.value === current)!
+      return withinDays([{ measuredAt }], days, now()).length ? current : 'all'
+    })
 
   return (
     <div>
@@ -48,7 +70,25 @@ export function BodyweightPage() {
             ) : (
               <p className="mt-2.5 tabular-nums">
                 <span className="text-xl font-semibold">{weight(latest!.value)}</span>{' '}
-                <span className="text-sm text-muted-foreground">{entryDate(latest!.measuredAt, at)}</span>
+                <span className="text-sm text-muted-foreground">{dateText(latest!.measuredAt)}</span>
+              </p>
+            )}
+            {empty || hidden ? null : (
+              <SegmentedControl
+                aria-label="Range"
+                className="mt-3.5"
+                value={range.value}
+                onValueChange={setChosen}
+                options={RANGES}
+              />
+            )}
+            {empty ? null : inRange.length > 1 ? (
+              <div className="mt-3">
+                <BodyweightChart entries={inRange} unit={unit} />
+              </div>
+            ) : (
+              <p className="mt-2.5 text-sm text-muted-foreground">
+                {inRange.length ? 'Log another entry to see your trend.' : 'No entries in this range.'}
               </p>
             )}
             <button
@@ -64,16 +104,23 @@ export function BodyweightPage() {
             </button>
             {empty ? null : (
               <>
-                <h2 className="pt-7 pb-2 text-lg font-semibold">Entries</h2>
+                <h2 className="pt-7 pb-2 text-lg font-semibold">
+                  Entries
+                  {hidden ? null : (
+                    <span className="ml-2 text-[13px] font-normal text-muted-foreground tabular-nums">
+                      {`${inRange.length} ${range.count}`}
+                    </span>
+                  )}
+                </h2>
                 <ul className="border-t border-border">
-                  {[...rows].reverse().map((row) => (
+                  {[...inRange].reverse().map((row) => (
                     <li key={row.id} className="border-b border-border">
                       <button
                         type="button"
                         className="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-2.5 py-2.5 text-left tabular-nums outline-none transition-colors hover:bg-foreground/[0.03] focus-visible:ring-[3px] focus-visible:ring-ring/50"
                       >
                         <span>
-                          <span className="font-medium">{entryDate(row.measuredAt, at)}</span>{' '}
+                          <span className="font-medium">{dateText(row.measuredAt)}</span>{' '}
                           <span className="ml-1.5 text-[13px] text-muted-foreground">
                             {entryTime(row.measuredAt)}
                           </span>
@@ -93,6 +140,7 @@ export function BodyweightPage() {
         key={sheet.key}
         open={sheet.open}
         onOpenChange={(open) => setSheet((prev) => ({ ...prev, open }))}
+        onSaved={showSaved}
       />
     </div>
   )

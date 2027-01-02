@@ -199,8 +199,7 @@ describe('Restore from backup on a phone with data', () => {
     await pickFile(user, backupFile())
     const protect = await findSheet(PROTECT)
 
-    const everyUserTable = db.tables.map((table) => table.name).filter((name) => name !== 'syncState')
-    const { release, requested } = holdTransaction(everyUserTable)
+    const { release, requested } = holdTransaction(db.tables.map((table) => table.name))
     await user.click(button(protect, 'Export backup'))
     await waitFor(() => expect(requested()).toBe(1))
     expect(button(protect, 'Exporting…')).toBeDisabled()

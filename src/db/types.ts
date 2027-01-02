@@ -200,4 +200,15 @@ export type SyncStateRow = {
   table: string
   recordId: string
   dirtyAt: number
+  /**
+   * The row's last real edit, set only when sync moved `updatedAt` past it.
+   * Without it, the edit time is `updatedAt`.
+   */
+  editedAt?: number
+  /**
+   * Absent: waiting to upload, with an edit the account does not have.
+   * `yields`: waiting, but only for a repair or a first sync.
+   * `sent`: not waiting, kept only to remember `editedAt`.
+   */
+  state?: 'yields' | 'sent'
 }

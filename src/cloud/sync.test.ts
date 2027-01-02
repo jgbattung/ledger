@@ -448,7 +448,10 @@ describe.each([
       for (const phone of [a, b]) expect(await preferences(phone)).toEqual({ found: 60, live: [60] })
 
       at(20)
-      await on(a, () => exerciseMeta.upsertByRef(ref, used(70)))
+      expect((await on(a, () => exerciseMeta.upsertByRef(ref, used(70)))).id).toBe(later)
+      // Checked before the next sync, which would hide a third row by deleting the one before it.
+      const rows = a.tables.exerciseMeta.filter((row) => row.exerciseId === ref.exerciseId)
+      expect(rows.map((row) => row.id).sort()).toEqual(['id-1', 'id-2'])
       await converge(account, ...order)
       for (const phone of [a, b]) expect(await preferences(phone)).toEqual({ found: 70, live: [70] })
     },

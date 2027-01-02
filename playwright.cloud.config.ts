@@ -25,6 +25,11 @@ export default defineConfig({
           },
           { name: 'harness', testMatch: 'harness.spec.ts' },
           { name: 'records', testMatch: 'records.spec.ts' },
+          {
+            name: 'sync',
+            testMatch: 'sync.spec.ts',
+            use: { ...phone, baseURL: 'http://localhost:5176' },
+          },
         ]
       : []),
   ],

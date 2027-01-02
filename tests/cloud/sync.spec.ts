@@ -62,8 +62,12 @@ const setMetric = (page: Page, id: string, value: number) =>
     [id, value] as const,
   );
 
-const metricValue = async (page: Page, id: string) =>
-  (await readTables(page)).bodyMetrics.find((row) => row.id === id)?.value;
+const metric = async (page: Page, id: string) =>
+  (await readTables(page)).bodyMetrics.find((row) => row.id === id);
+
+const metricValue = async (page: Page, id: string) => (await metric(page, id))?.value;
+
+const editedAt = async (page: Page, id: string) => Number((await metric(page, id))?.updatedAt);
 
 test('every synced table: creates, edits and deletes reach the other device', async () => {
   const ids = await addEverything(a, 'From A');
@@ -115,8 +119,10 @@ for (const order of ['earlier edit first', 'later edit first'] as const) {
     await converge(a, b);
 
     await setMetric(a, id, 81);
-    await a.waitForTimeout(20);
+    const earlier = await editedAt(a, id);
+    await expect.poll(() => b.evaluate(() => Date.now())).toBeGreaterThan(earlier);
     await setMetric(b, id, 82);
+    expect(await editedAt(b, id)).toBeGreaterThan(earlier);
 
     await (order === 'earlier edit first' ? converge(a, b) : converge(b, a));
     expect(await metricValue(a, id)).toBe(82);
@@ -153,6 +159,9 @@ test('a first sync joins the data of both devices', async () => {
   const tables = await expectSame();
   for (const id of [fromA.workout, fromB.workout]) {
     expect(tables.workouts.find((row) => row.id === id)?.deletedAt).toBeNull();
+  }
+  for (const id of [fromA.program, fromB.program]) {
+    expect(tables.programs.find((row) => row.id === id)?.deletedAt).toBeNull();
   }
   expect(tables.customExercises).toHaveLength(2);
   expect(tables.bodyMetrics).toHaveLength(2);

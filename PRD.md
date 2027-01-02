@@ -76,7 +76,7 @@ The `free-exercise-db` JSON is bundled as a static asset and loaded into memory 
 Custom and bundled exercises share one union type `ExerciseRef = { source: 'db' | 'custom', exerciseId }` used everywhere an exercise is referenced.
 
 ### 3.3 `exerciseMeta`
-Per-exercise user state, keyed by ExerciseRef: `isFavorite`, `lastUsed?: { weight, reps, unit, at }` (smart defaults carry-forward).
+Per-exercise user state, keyed by ExerciseRef: `isFavorite`, `lastUsed?: { weight, reps, unit, at }` (smart defaults carry-forward). An exercise has one live row, and when two devices each made one, the row edited last is kept after a sync.
 
 ### 3.4 `programs`
 `name`, `notes?`, `isActive` (max one active; enforce in repo layer), `isArchived`, `currentDayIndex` (position in the rotating sequence, 0-based), `currentCycleIndex` (completed-rotation counter; increments when the last day of a pass finishes), `targetCycleCount?` (planned number of cycles/weeks; drives the completion UI). No per-cycle target overrides exist.

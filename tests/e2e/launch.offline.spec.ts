@@ -94,6 +94,8 @@ for (const version of readdirSync(root).filter(name => /^v\d+$/.test(name))) {
         await page.goto('/more/data');
         const download = await downloadBackup(page);
         settings.backup = { lastExportAt: clock };
+        // A backup never holds the sync position, although the phone keeps its own.
+        settings.sync.lastPulledAt = {};
         expect(JSON.parse(download)).toEqual(envelope(clock));
         await page.close();
 
@@ -103,7 +105,6 @@ for (const version of readdirSync(root).filter(name => /^v\d+$/.test(name))) {
           await destination.clock.setFixedTime(clock);
           await recover(destination, download);
           settings.backup = {};
-          settings.sync.lastPulledAt = {};
           await destination.goto('/');
           await check(destination, false);
         } finally {

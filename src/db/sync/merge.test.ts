@@ -23,6 +23,7 @@ const deleted = (table: string, id: string): [string, Row] => {
 
 const { completedAt: _checked, ...unchecked } = { ...stored('sets', 's0'), id: 'new', orderIndex: 1 } as Row
 const block = stored('programs', 'block')
+const fav = stored('exerciseMeta', 'fav')
 const other = (changes: Row): [string, Row][] => [
   ['programs', { ...block, id: 'other', completedDayIds: [], currentDayIndex: 0, ...changes }],
   ['programDays', { ...stored('programDays', 'a'), id: 'other-day', programId: 'other' }],
@@ -119,6 +120,33 @@ describe('repairs after a merge', () => {
       table: 'programs',
       row: { ...other({})[0][1], isActive: false, updatedAt: block.updatedAt + 1 },
       mark: { editedAt: block.updatedAt, state: 'yields' },
+    },
+    {
+      rule: 'a preference that sync dated later is deleted for a later edit of the same exercise',
+      records: download([
+        'exerciseMeta',
+        { ...fav, id: 'other', updatedAt: fav.updatedAt + 5, editedAt: fav.updatedAt - 1 },
+      ]),
+      table: 'exerciseMeta',
+      row: { ...fav, id: 'other', updatedAt: fav.updatedAt + 6, deletedAt: fav.updatedAt + 6 },
+      mark: { editedAt: fav.updatedAt - 1, state: 'yields' },
+    },
+    {
+      rule: 'of two preferences for one exercise edited at the same time the lower id stays',
+      records: download(['exerciseMeta', { ...fav, id: 'other' }]),
+      table: 'exerciseMeta',
+      row: { ...fav, id: 'other', updatedAt: fav.updatedAt + 1, deletedAt: fav.updatedAt + 1 },
+      mark: { editedAt: fav.updatedAt, state: 'yields' },
+    },
+    {
+      rule: 'a preference is deleted when a later one for the same exercise was deleted',
+      records: download([
+        'exerciseMeta',
+        { ...fav, id: 'other', updatedAt: fav.updatedAt + 5, deletedAt: fav.updatedAt + 5 },
+      ]),
+      table: 'exerciseMeta',
+      row: { ...fav, updatedAt: fav.updatedAt + 1, deletedAt: fav.updatedAt + 1 },
+      mark: { editedAt: fav.updatedAt, state: 'yields' },
     },
   ])('$rule', ({ records, table, row, mark }) => {
     const { changed, marks } = mergeIntoPhone(records)

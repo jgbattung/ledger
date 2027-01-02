@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { runSync, type SyncRemote } from '@/cloud/sync'
 import { parseBackup, serializeBackup } from '@/db/backup/backupFile'
 import { db } from '@/db/ledger'
-import { bodyMetrics, dataTransfer, programs, sets, settings, workouts } from '@/db/repos'
+import { bodyMetrics, dataTransfer, exerciseMeta, programs, sets, settings, workouts } from '@/db/repos'
 import type { StoredRecord, Upload } from '@/db/sync/records'
 import { emptyDraft, programTreeToDraft } from '@/programs/model'
 import { LAUNCH_BACKUPS, type Row } from '@/test/launchBackups'
@@ -414,6 +414,46 @@ it.each(['the changed phone first', 'the new phone first', 'both at once'])(
     expect(row('settings', 'settings')).toMatchObject({ unit: 'lb', defaultRestSeconds: 75 })
   },
 )
+
+describe.each([
+  { ids: 'first', earlier: 'id-1', later: 'id-2' },
+  { ids: 'last', earlier: 'id-2', later: 'id-1' },
+])('two first preferences for one exercise, the earlier id sorting $ids', ({ earlier, later }) => {
+  it.each(['earlier', 'later'])(
+    'end as the later one on both phones, and stay one, when the %s one syncs first',
+    async (first) => {
+      const ref = { source: 'db' as const, exerciseId: 'preferred' }
+      const used = (weight: number) => ({ lastUsed: { weight, reps: 5, unit: 'kg' as const, at: 1 } })
+      const { account, a, b } = await twoSyncedPhones()
+      const create = (phone: Phone, id: string, weight: number) =>
+        on(phone, async () => {
+          vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce(id as ReturnType<Crypto['randomUUID']>)
+          expect((await exerciseMeta.upsertByRef(ref, used(weight))).id).toBe(id)
+        })
+      const preferences = (phone: Phone) =>
+        on(phone, async () => ({
+          found: (await exerciseMeta.getByRef(ref))?.lastUsed?.weight,
+          live: (await exerciseMeta.list())
+            .filter((row) => row.exerciseId === ref.exerciseId)
+            .map((row) => row.lastUsed?.weight),
+        }))
+      const order = first === 'earlier' ? [a, b] : [b, a]
+
+      at(1)
+      await create(a, earlier, 50)
+      at(5)
+      await create(b, later, 60)
+      at(10)
+      await converge(account, ...order)
+      for (const phone of [a, b]) expect(await preferences(phone)).toEqual({ found: 60, live: [60] })
+
+      at(20)
+      await on(a, () => exerciseMeta.upsertByRef(ref, used(70)))
+      await converge(account, ...order)
+      for (const phone of [a, b]) expect(await preferences(phone)).toEqual({ found: 70, live: [70] })
+    },
+  )
+})
 
 it('a workout survives when another phone replaced its exercise while this one uploaded the old one', async () => {
   const { account, a, b } = await twoSyncedPhones()

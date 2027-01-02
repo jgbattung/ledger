@@ -188,6 +188,7 @@ export type Settings = BaseRecord & {
   sync: {
     autoSyncEnabled: boolean
     lastSyncedAt?: number
+    /** The server position this device has downloaded up to, by account. */
     lastPulledAt: Record<string, number>
   }
   /** This phone's local revision. Absent until the first edit of a row made before it existed. */

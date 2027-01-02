@@ -102,18 +102,30 @@ export const dataTransfer = {
   /**
    * Reads every user table at one point in time, soft-deleted rows included.
    * The settings row is returned without `device` and with `lastExportAt` set
-   * to this export, so a restored backup knows its own date. `state` is what
-   * was read, for the restore that the export protects. Writes nothing.
+   * to this export, so a restored backup knows its own date. A backup holds no
+   * sync position. A row that sync moved is dated with its last real edit, or a
+   * restore would make the move count as a later one. `state` is what was read,
+   * for the restore that the export protects. Writes nothing.
    */
   async exportSnapshot(): Promise<BackupSnapshot & { state: DestinationState }> {
-    const tables = await db.transaction('r', userTables(), readUserTables)
+    const [tables, marks] = await db.transaction('r', db.tables, async () => [
+      await readUserTables(),
+      await db.syncState.toArray(),
+    ] as const)
     const state = await buildState(tables)
 
     const exportedAt = now()
     tables.settings = (tables.settings as Settings[]).map(({ device: _device, ...row }) => ({
       ...row,
       backup: { ...row.backup, lastExportAt: exportedAt },
+      sync: { ...row.sync, lastPulledAt: {} },
     }))
+    for (const { table, recordId, editedAt } of marks) {
+      if (editedAt === undefined) continue
+      tables[table] = tables[table].map((row) =>
+        row.id === recordId ? { ...row, updatedAt: editedAt } : row,
+      )
+    }
 
     return { schemaVersion: db.verno, exportedAt, tables, state }
   },

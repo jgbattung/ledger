@@ -219,4 +219,16 @@ function repair(
     const at = stamp('programs', program)
     put('programs', { ...program, ...patch, updatedAt: at, ...(deleted && { deletedAt: at }) })
   }
+
+  // One preference row per exercise. Deleted rows count too: a later deletion wins.
+  const latestMeta = new Map<string, SyncedRows['exerciseMeta']>()
+  const refOf = (row: SyncedRows['exerciseMeta']) => `${row.source}/${row.exerciseId}`
+  for (const row of rows.exerciseMeta.values()) {
+    const other = latestMeta.get(refOf(row))
+    const later = other ? editTime('exerciseMeta', row) - editTime('exerciseMeta', other) : 1
+    if (later > 0 || (later === 0 && row.id < other!.id)) latestMeta.set(refOf(row), row)
+  }
+  for (const row of live('exerciseMeta')) {
+    if (latestMeta.get(refOf(row)) !== row) remove('exerciseMeta', row)
+  }
 }

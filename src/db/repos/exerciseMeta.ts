@@ -12,8 +12,11 @@ export const exerciseMeta = {
   ...baseRepo,
 
   async getByRef(ref: ExerciseRef): Promise<ExerciseMeta | undefined> {
-    const record = await db.exerciseMeta.get({ source: ref.source, exerciseId: ref.exerciseId })
-    return record && record.deletedAt == null ? record : undefined
+    // A sync can leave deleted rows of the same exercise beside the live one.
+    return db.exerciseMeta
+      .where({ source: ref.source, exerciseId: ref.exerciseId })
+      .filter((record) => record.deletedAt == null)
+      .first()
   },
 
   async upsertByRef(

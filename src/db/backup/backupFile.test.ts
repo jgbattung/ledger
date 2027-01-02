@@ -16,7 +16,7 @@ describe('backup file', () => {
     vi.useRealTimers()
   })
 
-  it('holds every row of every user table as stored but no local revision, dated with this export', async () => {
+  it('holds every row of every user table as stored but no local revision or sync position, dated with this export', async () => {
     for (const [name, rows] of Object.entries(STORED_ROWS)) {
       await db.table<BaseRecord>(name).bulkAdd(rows)
     }
@@ -25,6 +25,10 @@ describe('backup file', () => {
     await settings.update({
       unit: 'lb',
       backup: { lastExportAt: 1_000, reminderSnoozedUntil: 1_800_000_000_000 },
+    })
+    const sync = { autoSyncEnabled: true, lastSyncedAt: 2_000 }
+    await db.settings.update('settings', {
+      sync: { ...sync, lastPulledAt: { 'project.example.test/owner-id': 42 } },
     })
     const { device, ...storedSettings } = (await settings.get())!
     expect(device).toEqual({ generation: expect.any(String), revision: 1 })
@@ -45,6 +49,7 @@ describe('backup file', () => {
         settings: [
           {
             ...storedSettings,
+            sync: { ...sync, lastPulledAt: {} },
             backup: { lastExportAt: exportedAt, reminderSnoozedUntil: 1_800_000_000_000 },
           },
         ],

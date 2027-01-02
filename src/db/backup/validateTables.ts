@@ -131,6 +131,20 @@ const plainWidget = object<PlainWidget>({
 })
 const widget: Check = (value) => exerciseWidget(value) || plainWidget(value)
 
+/** The settings fields an account shares between devices. */
+const settingsFields: Fields<Omit<Settings, 'device' | 'backup' | 'sync'>> = {
+  ...record,
+  id: (value) => value === 'settings',
+  defaultRir: within(TARGET_LIMITS.rir),
+  defaultRestSeconds: within(TARGET_LIMITS.rest),
+  defaultWarmupSetCount: within(TARGET_LIMITS.warmups),
+  unit,
+  theme: choice<Settings['theme']>({ light: true, dark: true, system: true }),
+  weekStartsOn: choice<Settings['weekStartsOn']>({ mon: true, sun: true }),
+  dashboardWidgets: listOf(widget),
+  dashboardCustomizedAt: optional(time),
+}
+
 const ROWS: Record<string, Check> = {
   customExercises: object<CustomExercise>({
     ...record,
@@ -243,16 +257,7 @@ const ROWS: Record<string, Check> = {
   }),
   // Without `device`: the local revision never comes from a file.
   settings: object<Omit<Settings, 'device'>>({
-    ...record,
-    id: (value) => value === 'settings',
-    defaultRir: within(TARGET_LIMITS.rir),
-    defaultRestSeconds: within(TARGET_LIMITS.rest),
-    defaultWarmupSetCount: within(TARGET_LIMITS.warmups),
-    unit,
-    theme: choice<Settings['theme']>({ light: true, dark: true, system: true }),
-    weekStartsOn: choice<Settings['weekStartsOn']>({ mon: true, sun: true }),
-    dashboardWidgets: listOf(widget),
-    dashboardCustomizedAt: optional(time),
+    ...settingsFields,
     backup: object<Settings['backup']>({
       lastExportAt: optional(time),
       reminderSnoozedUntil: optional(time),
@@ -263,6 +268,17 @@ const ROWS: Record<string, Check> = {
       lastPulledAt: (value) => isObject(value) && Object.values(value).every(time),
     }),
   }),
+}
+
+const sharedSettingsRow = object<Omit<Settings, 'device' | 'backup' | 'sync'>>(settingsFields)
+
+/**
+ * One record as sync carries it: settings without `backup`, `sync` and
+ * `device`, which stay on the phone. Photos are not synced.
+ */
+export function syncedRowIsValid(table: string, row: unknown): boolean {
+  if (table === 'settings') return sharedSettingsRow(row)
+  return table !== 'photos' && Object.hasOwn(ROWS, table) && ROWS[table](row)
 }
 
 /** Child table, the field naming its parent, and the parent table. */

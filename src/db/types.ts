@@ -188,6 +188,7 @@ export type Settings = BaseRecord & {
   sync: {
     autoSyncEnabled: boolean
     lastSyncedAt?: number
+    /** The server position this device has downloaded up to, by account. */
     lastPulledAt: Record<string, number>
   }
   /** This phone's local revision. Absent until the first edit of a row made before it existed. */
@@ -200,4 +201,15 @@ export type SyncStateRow = {
   table: string
   recordId: string
   dirtyAt: number
+  /**
+   * The row's last real edit, set only when sync moved `updatedAt` past it.
+   * Without it, the edit time is `updatedAt`.
+   */
+  editedAt?: number
+  /**
+   * Absent: waiting to upload, with an edit the account does not have.
+   * `yields`: waiting, but only for a repair or a first sync.
+   * `sent`: not waiting, kept only to remember `editedAt`.
+   */
+  state?: 'yields' | 'sent'
 }

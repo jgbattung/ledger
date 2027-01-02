@@ -118,18 +118,25 @@ export async function converge(...pages: Page[]) {
 
 export type Tables = Record<string, Record<string, unknown>[]>;
 
-/** The synced tables as both devices should hold them, rows in id order. */
+/**
+ * The synced tables as both devices should hold them, rows in id order. By
+ * exclusion, not from the sync modules, so a table or a field that sync leaves
+ * out shows as a difference.
+ */
 export function readTables(page: Page): Promise<Tables> {
   return page.evaluate(async () => {
-    const paths = ['/src/db/ledger.ts', '/src/db/sync/records.ts'];
-    const [{ db }, { SYNCED_TABLES, content }] = await Promise.all(
-      paths.map((path) => import(/* @vite-ignore */ path)),
-    );
+    const path = '/src/db/ledger.ts';
+    const { db } = await import(/* @vite-ignore */ path);
     const tables: Tables = {};
-    for (const table of SYNCED_TABLES as string[]) {
-      const rows: { id: string }[] = await db.table(table).toArray();
-      tables[table] = rows
-        .map((row) => content(table, row))
+    for (const { name } of db.tables as { name: string }[]) {
+      if (name === 'syncState' || name === 'photos') continue;
+      const rows: Record<string, unknown>[] = await db.table(name).toArray();
+      tables[name] = rows
+        .map((row) => {
+          if (name !== 'settings') return row;
+          const { backup: _backup, sync: _sync, device: _device, ...shared } = row;
+          return shared;
+        })
         .sort((a, b) => String(a.id).localeCompare(String(b.id)));
     }
     return tables;

@@ -141,6 +141,12 @@ test('an edit made while its older version uploads is uploaded too', async () =>
 
 test('a first sync joins the data of both devices', async () => {
   const fromA = await addEverything(a, 'From A');
+  // As data logged before the app recorded what is waiting.
+  await a.evaluate(async () => {
+    const path = '/src/db/ledger.ts';
+    const { db } = await import(/* @vite-ignore */ path);
+    await db.syncState.clear();
+  });
   const fromB = await addEverything(b, 'From B');
   await converge(a, b);
 
